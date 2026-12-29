@@ -44,7 +44,7 @@ export interface PixelMapSettings {
   secondaryHueHex: string;
 }
 
-export type StageObjectKind = 'template' | 'screen' | 'platform' | 'deck-tile' | 'stage-member' | 'truss' | 'line-array' | 'beam-bank' | 'wash' | 'haze' | 'stairs' | 'arch' | 'audience' | 'moving-head' | 'led-par' | 'blinder' | 'strobe' | 'laser' | 'fog' | 'pyro' | 'arc' | 'chair' | 'sofa' | 'table' | 'plant' | 'flower' | 'camera' | 'case' | 'barrier' | 'tent' | 'microphone' | 'instrument' | 'rack' | 'foh-booth' | 'decor' | 'set-panel' | 'set-wing' | 'set-roof';
+export type StageObjectKind = 'template' | 'screen' | 'platform' | 'deck-tile' | 'stage-member' | 'led-panel' | 'wedge-monitor' | 'truss' | 'line-array' | 'beam-bank' | 'wash' | 'haze' | 'stairs' | 'arch' | 'audience' | 'moving-head' | 'led-par' | 'blinder' | 'strobe' | 'laser' | 'fog' | 'pyro' | 'arc' | 'chair' | 'sofa' | 'table' | 'plant' | 'flower' | 'camera' | 'case' | 'barrier' | 'tent' | 'microphone' | 'instrument' | 'rack' | 'foh-booth' | 'decor' | 'set-panel' | 'set-wing' | 'set-roof';
 
 export interface StageObject {
   id: string;

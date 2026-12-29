@@ -153,7 +153,21 @@ function buildConfiguredStageObjects(objects: StageObject[], config: StageBuildC
     for (const zSign of [-1, 1]) generated.push(make(`${prefix}-beam-${zSign}`, `${prefix} top beam`, 'stage-member', xCenter, frameHeight, zCenter + zSign * frameDepth / 2, frameWidth, .24, .24));
     for (const xSign of [-1, 1]) generated.push(make(`${prefix}-depth-beam-${xSign}`, `${prefix} depth beam`, 'stage-member', xCenter + xSign * frameWidth / 2, frameHeight, zCenter, .24, .24, frameDepth));
     const baysSafe = Math.max(1, Math.min(16, bays));
-    for (const zSign of [-1, 1]) for (let bay = 0; bay < baysSafe; bay += 1) {
+    if (prefix === 'center') {
+      for (let bay = 0; bay <= baysSafe; bay += 1) {
+        const x = xCenter - frameWidth / 2 + frameWidth * bay / baysSafe;
+        generated.push(make(`${prefix}-roof-crossbeam-${bay}`, `Roof cross beam ${bay + 1}`, 'stage-member', x, frameHeight + .08, zCenter, .14, .14, frameDepth));
+      }
+      for (let bay = 0; bay < baysSafe; bay += 1) for (let depthBay = 0; depthBay < Math.max(1, config.centerDepthBays); depthBay += 1) for (const direction of [-1, 1]) {
+        const dx = frameWidth / baysSafe;
+        const dz = frameDepth / Math.max(1, config.centerDepthBays);
+        const brace = make(`${prefix}-roof-brace-${bay}-${depthBay}-${direction}`, `Roof X brace ${bay + 1}.${depthBay + 1}`, 'stage-member', xCenter - frameWidth / 2 + (bay + .5) * dx, frameHeight + .08, zCenter + frameDepth / 2 - (depthBay + .5) * dz, Math.hypot(dx, dz), .045, .045);
+        brace.ry = direction * 45;
+        generated.push(brace);
+      }
+    }
+    const braceSides = prefix === 'center' ? [-1] : [-1, 1];
+    for (const zSign of braceSides) for (let bay = 0; bay < baysSafe; bay += 1) {
       const x0 = xCenter - frameWidth / 2 + frameWidth * bay / baysSafe;
       const x1 = xCenter - frameWidth / 2 + frameWidth * (bay + 1) / baysSafe;
       const z = zCenter + zSign * frameDepth / 2;
@@ -169,6 +183,13 @@ function buildConfiguredStageObjects(objects: StageObject[], config: StageBuildC
     }
   };
   addFrame('center', width, height, depth, 0, -depth / 2, config.centerBays, config.centerLevels);
+  const ledH = height * .54;
+  const ledY = deckY + ledH / 2;
+  const ledZ = -depth + .38;
+  generated.push(make('led-center', 'Center LED wall', 'led-panel', 0, ledY, ledZ, width * .43, ledH, .28, 6));
+  generated.push(make('led-left', 'Left LED wall', 'led-panel', -width * .32, ledY, ledZ, width * .14, ledH * .82, .28, 2));
+  generated.push(make('led-right', 'Right LED wall', 'led-panel', width * .32, ledY, ledZ, width * .14, ledH * .82, .28, 2));
+  for (const side of [-1, 1]) generated.push(make(`lighting-column-${side}`, side < 0 ? 'Left vertical lighting column' : 'Right vertical lighting column', 'led-panel', side * width * .43, ledY, ledZ + .02, .72, ledH * .9, .32, 1));
   if (config.structureStyle === 'roof-box') generated.push(make('roof', `Roof · ${config.roofClass.toUpperCase()}`, 'set-roof', 0, height + .28, -depth / 2, width + .4, .45, depth + .3));
   const panelCount = Math.max(1, config.centerBays * 2);
   for (let i = 0; i < panelCount; i += 1) generated.push(make(`backdrop-${i + 1}`, `Stage backdrop panel ${i + 1}`, 'set-panel', -width / 2 + width * (i + .5) / panelCount, height / 2, -depth + .08, width / panelCount - .045, height * .96, .16));
@@ -182,6 +203,15 @@ function buildConfiguredStageObjects(objects: StageObject[], config: StageBuildC
     if (config.deckShape === 'round' && Math.pow(localX / (deckWidth / 2), 2) + Math.pow(localZ / (deckDepth / 2), 2) > 1) continue;
     generated.push(make(`deck-${row + 1}-${col + 1}`, `Deck tile ${row + 1}.${col + 1}`, 'deck-tile', localX, deckY - .06, localZ, tileW - .035, .12, tileD - .035));
   }
+  const supportCols = Math.max(2, Math.ceil(deckWidth / 2.4) + 1);
+  const supportRows = Math.max(2, Math.ceil(deckDepth / 2.4) + 1);
+  for (let row = 0; row < supportRows; row += 1) for (let col = 0; col < supportCols; col += 1) {
+    const x = -deckWidth / 2 + deckWidth * col / (supportCols - 1);
+    const z = -deckDepth / 2 + deckDepth * row / (supportRows - 1);
+    generated.push(make(`deck-support-${row}-${col}`, `Deck support ${row + 1}.${col + 1}`, 'stage-member', x, deckY / 2, z, .16, deckY, .16));
+  }
+  for (let row = 0; row < supportRows; row += 1) generated.push(make(`deck-girder-depth-${row}`, `Deck support girder ${row + 1}`, 'stage-member', 0, deckY - .2, -deckDepth / 2 + deckDepth * row / (supportRows - 1), deckWidth, .16, .16));
+  for (let col = 0; col < supportCols; col += 1) generated.push(make(`deck-girder-width-${col}`, `Deck cross girder ${col + 1}`, 'stage-member', -deckWidth / 2 + deckWidth * col / (supportCols - 1), deckY - .2, 0, .16, .16, deckDepth));
   if (config.deckShape === 'apron') generated.push(make('deck-apron', 'Stage deck apron', 'deck-tile', 0, deckY - .06, deckDepth / 2 + .75, deckWidth * 1.08, .12, 1.5));
   if (config.extension === 'front-apron') generated.push(make('extension-apron', 'Front stage apron', 'deck-tile', 0, deckY - .06, deckDepth / 2 + 1.5, deckWidth * .72, .12, 3));
   if (config.extension === 'catwalk') generated.push(make('extension-catwalk', 'Stage catwalk', 'deck-tile', 0, deckY - .06, deckDepth / 2 + 3.5, Math.max(2, tileW * 2), .12, 7));
@@ -190,8 +220,13 @@ function buildConfiguredStageObjects(objects: StageObject[], config: StageBuildC
     const wingWidth = config.paBays * module; const wingHeight = config.paLevels * module;
     addFrame(`pa-${side}`, wingWidth, wingHeight, Math.max(module, depth * .72), side * (width / 2 + wingWidth / 2), -depth / 2, config.paBays, config.paLevels);
     generated.push(make(`pa-speaker-${side}`, side < 0 ? 'Left PA line array' : 'Right PA line array', 'line-array', side * (width / 2 + wingWidth / 2), wingHeight * .56, .25, .95, Math.min(wingHeight * .76, 6.5), .9, 10));
+    generated.push(make(`ground-pa-${side}`, side < 0 ? 'Left ground speaker stack' : 'Right ground speaker stack', 'line-array', side * (width / 2 + .95), 1.15, deckDepth / 2 + .45, 1.05, 1.7, .95, 5));
   }
   if (config.deckHeightM > .4) generated.push(make('stairs', 'Front access stairs', 'stairs', 0, deckY / 2, deckDepth / 2 + .9, Math.min(3.2, deckWidth * .3), deckY, 1.8, Math.max(3, Math.ceil(deckY / .2))));
+  for (let index = 0; index < 7; index += 1) {
+    const x = (index - 3) * Math.min(2.25, deckWidth / 8);
+    generated.push(make(`front-monitor-${index + 1}`, `Stage wedge monitor ${index + 1}`, 'wedge-monitor', x, deckY + .13, deckDepth / 2 - .55, .78, .4, .58));
+  }
   if (config.audienceEnabled) for (let block = 0; block < 6; block += 1) generated.push(make(`venue-audience-${block + 1}`, `${config.audienceType} · block ${block + 1}`, 'audience', (block % 3 - 1) * 7, 0, deckDepth / 2 + 7 + Math.floor(block / 3) * 4, 4, 1.7, 2.5, 24));
   if (config.fohMode !== 'hidden') generated.push(make('venue-foh', config.fohMode === 'auto' ? 'FOH · Auto position' : 'FOH control booth', 'foh-booth', 0, 0, deckDepth / 2 + 13, 5, 1.25, 2.5));
   if (config.barriersEnabled) for (let section = 0; section < 8; section += 1) generated.push(make(`venue-barrier-${section + 1}`, `Safety barrier ${section + 1}`, 'barrier', (section - 3.5) * 2.2, 0, deckDepth / 2 + 2, 2.1, 1.1, .12));
@@ -199,7 +234,7 @@ function buildConfiguredStageObjects(objects: StageObject[], config: StageBuildC
     if (!isLightingObject(item) || item.kind !== 'template') return item;
     const index = item.modelChildIndex ?? 0;
     const x = -width * .42 + width * .84 * index / 11;
-    return { ...item, x, y: height + .08, z: -depth / 2, targetX: x * .55, targetY: .2, targetZ: deckDepth / 2 };
+    return { ...item, x, y: height - .55, z: .02, targetX: x * .45, targetY: deckY, targetZ: deckDepth / 2 };
   });
   return [...spreadLights, ...generated];
 }
@@ -393,7 +428,7 @@ function createWoodGrainTexture(baseColor: string) {
 
 function createPrimitive(item: StageObject, accent: string) {
   const group = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: '#707988', metalness: .72, roughness: .36 });
+  const metal = new THREE.MeshStandardMaterial({ color: '#727985', metalness: .62, roughness: .4 });
   const dark = new THREE.MeshStandardMaterial({ color: '#171b23', metalness: .3, roughness: .72 });
   const glowColor = item.color ?? accent;
   const glow = new THREE.MeshStandardMaterial({ color: glowColor, emissive: glowColor, emissiveIntensity: 1.25 });
@@ -410,10 +445,104 @@ function createPrimitive(item: StageObject, accent: string) {
   };
   const w = item.width, h = item.height, d = item.depth;
   if (item.kind === 'stage-member') {
-    addBox(0, 0, 0, w, h, d, metal);
-    if (h > w * 2) {
-      for (const x of [-w * .34, w * .34]) addBox(x, 0, 0, Math.max(.025, w * .12), h, d * .8, dark);
-      for (let level = -2; level <= 2; level += 1) addBox(0, level * h * .18, d * .46, w * .8, .035, .035, metal);
+    if (/brace/i.test(item.name)) {
+      addTube(new THREE.Vector3(-w / 2, 0, 0), new THREE.Vector3(w / 2, 0, 0), .032);
+    } else {
+      const radius = Math.max(.018, Math.min(.042, h * .18, d * .18));
+      const sections = (length: number) => Math.max(1, Math.min(12, Math.ceil(length / 1.8)));
+      if (h > Math.max(w, d) * 1.7) {
+        const ys = -h / 2; const levels = sections(h);
+        for (const x of [-w * .38, w * .38]) for (const z of [-d * .38, d * .38]) addTube(new THREE.Vector3(x, ys, z), new THREE.Vector3(x, h / 2, z), radius);
+        for (let level = 0; level <= levels; level += 1) {
+          const y = ys + h * level / levels;
+          for (const z of [-d * .38, d * .38]) addTube(new THREE.Vector3(-w * .38, y, z), new THREE.Vector3(w * .38, y, z), radius * .8);
+          for (const x of [-w * .38, w * .38]) addTube(new THREE.Vector3(x, y, -d * .38), new THREE.Vector3(x, y, d * .38), radius * .8);
+        }
+        for (let level = 0; level < levels; level += 1) {
+          const y0 = ys + h * level / levels; const y1 = ys + h * (level + 1) / levels;
+          for (const z of [-d * .38, d * .38]) addTube(new THREE.Vector3(-w * .38, y0, z), new THREE.Vector3(w * .38, y1, z), radius * .72);
+          for (const x of [-w * .38, w * .38]) addTube(new THREE.Vector3(x, y0, -d * .38), new THREE.Vector3(x, y1, d * .38), radius * .72);
+        }
+      } else if (w > Math.max(h, d) * 1.7) {
+        const bays = sections(w);
+        for (const y of [-h * .38, h * .38]) for (const z of [-d * .38, d * .38]) addTube(new THREE.Vector3(-w / 2, y, z), new THREE.Vector3(w / 2, y, z), radius);
+        for (let bay = 0; bay <= bays; bay += 1) {
+          const x = -w / 2 + w * bay / bays;
+          for (const z of [-d * .38, d * .38]) addTube(new THREE.Vector3(x, -h * .38, z), new THREE.Vector3(x, h * .38, z), radius * .8);
+          for (const y of [-h * .38, h * .38]) addTube(new THREE.Vector3(x, y, -d * .38), new THREE.Vector3(x, y, d * .38), radius * .8);
+        }
+        for (let bay = 0; bay < bays; bay += 1) {
+          const x0 = -w / 2 + w * bay / bays; const x1 = -w / 2 + w * (bay + 1) / bays;
+          for (const z of [-d * .38, d * .38]) addTube(new THREE.Vector3(x0, -h * .38, z), new THREE.Vector3(x1, h * .38, z), radius * .7);
+          for (const y of [-h * .38, h * .38]) addTube(new THREE.Vector3(x0, y, -d * .38), new THREE.Vector3(x1, y, d * .38), radius * .7);
+        }
+      } else if (d > Math.max(h, w) * 1.7) {
+        const bays = sections(d);
+        for (const x of [-w * .38, w * .38]) for (const y of [-h * .38, h * .38]) addTube(new THREE.Vector3(x, y, -d / 2), new THREE.Vector3(x, y, d / 2), radius);
+        for (let bay = 0; bay <= bays; bay += 1) {
+          const z = -d / 2 + d * bay / bays;
+          for (const x of [-w * .38, w * .38]) addTube(new THREE.Vector3(x, -h * .38, z), new THREE.Vector3(x, h * .38, z), radius * .8);
+          for (const y of [-h * .38, h * .38]) addTube(new THREE.Vector3(-w * .38, y, z), new THREE.Vector3(w * .38, y, z), radius * .8);
+        }
+        for (let bay = 0; bay < bays; bay += 1) {
+          const z0 = -d / 2 + d * bay / bays; const z1 = -d / 2 + d * (bay + 1) / bays;
+          for (const x of [-w * .38, w * .38]) addTube(new THREE.Vector3(x, -h * .38, z0), new THREE.Vector3(x, h * .38, z1), radius * .7);
+          for (const y of [-h * .38, h * .38]) addTube(new THREE.Vector3(-w * .38, y, z0), new THREE.Vector3(w * .38, y, z1), radius * .7);
+        }
+      } else addBox(0, 0, 0, w, h, d, metal);
+    }
+  } else if (item.kind === 'led-panel') {
+    const cabinet = new THREE.MeshStandardMaterial({ color: '#10141c', metalness: .42, roughness: .58 });
+    addBox(0, 0, 0, w, h, d, cabinet);
+    addBox(0, 0, d * .53, w * .99, h * .99, .035, dark);
+    const canvas = document.createElement('canvas');
+    canvas.width = 768; canvas.height = 432;
+    const context = canvas.getContext('2d');
+    if (context) {
+      const sky = context.createLinearGradient(0, 0, 0, canvas.height);
+      sky.addColorStop(0, '#100b36'); sky.addColorStop(.48, '#4b227e'); sky.addColorStop(1, '#080b1d');
+      context.fillStyle = sky; context.fillRect(0, 0, canvas.width, canvas.height);
+      const glow = context.createRadialGradient(canvas.width * .5, canvas.height * .48, 4, canvas.width * .5, canvas.height * .48, canvas.height * .55);
+      glow.addColorStop(0, 'rgba(255,90,250,.78)'); glow.addColorStop(.5, 'rgba(125,75,255,.36)'); glow.addColorStop(1, 'rgba(6,8,20,0)');
+      context.fillStyle = glow; context.fillRect(0, 0, canvas.width, canvas.height);
+      for (let band = 0; band < 5; band += 1) {
+        context.beginPath(); context.moveTo(0, canvas.height);
+        for (let x = 0; x <= canvas.width; x += 12) {
+          const y = canvas.height * (.65 + band * .07) - Math.sin(x * (.008 + band * .0008) + band * 1.4) * canvas.height * .06 - Math.sin(x * .027 + band) * 9;
+          context.lineTo(x, y);
+        }
+        context.lineTo(canvas.width, canvas.height); context.closePath();
+        context.fillStyle = ['#140e38', '#1c1452', '#24145b', '#30145f', '#171131'][band]; context.fill();
+      }
+      for (let star = 0; star < 70; star += 1) {
+        const x = (star * 173 + 29) % canvas.width; const y = (star * 71 + 19) % Math.round(canvas.height * .62);
+        context.fillStyle = `rgba(226,205,255,${.15 + (star % 5) * .08})`; context.fillRect(x, y, star % 9 === 0 ? 2 : 1, star % 9 === 0 ? 2 : 1);
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+    const display = new THREE.Mesh(new THREE.PlaneGeometry(w * .95, h * .95), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+    display.position.z = d * .53 + .025; group.add(display);
+    const cabinetColumns = Math.max(1, Math.min(12, Math.round(item.count || w / 1.2)));
+    for (let column = 1; column < cabinetColumns; column += 1) addBox(-w / 2 + w * column / cabinetColumns, 0, d * .56, .018, h * .97, .018, dark);
+    for (let row = 1; row < Math.max(2, Math.ceil(h / 1.2)); row += 1) addBox(0, -h / 2 + h * row / Math.ceil(h / 1.2), d * .56, w * .97, .018, .018, dark);
+    if (/lighting column/i.test(item.name)) {
+      for (let row = 0; row < 5; row += 1) {
+        const y = h * .37 - row * h * .185;
+        for (const x of [-w * .22, w * .22]) {
+          const lamp = new THREE.Mesh(new THREE.CircleGeometry(Math.min(.12, w * .12), 16), glow);
+          lamp.position.set(x, y, d * .56 + .04); group.add(lamp);
+        }
+      }
+    }
+  } else if (item.kind === 'wedge-monitor') {
+    const monitor = new THREE.Mesh(new THREE.BoxGeometry(w, h * .65, d), dark);
+    monitor.position.y = -h * .16; monitor.rotation.x = -.28; monitor.castShadow = true; group.add(monitor);
+    const coneMaterial = new THREE.MeshStandardMaterial({ color: '#090b10', metalness: .26, roughness: .55 });
+    for (const x of [-w * .25, w * .25]) {
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(.11, .14, .08, 18), coneMaterial);
+      cone.rotation.x = Math.PI / 2; cone.position.set(x, h * .02, d * .45); group.add(cone);
+      const dust = new THREE.Mesh(new THREE.CircleGeometry(.045, 14), metal);
+      dust.position.set(x, h * .02, d * .5 + .045); group.add(dust);
     }
   } else if (item.kind === 'deck-tile') {
     const deck = new THREE.MeshStandardMaterial({ color: item.color ?? '#77808b', roughness: .52, metalness: .22 });
@@ -562,16 +691,22 @@ function createPrimitive(item: StageObject, accent: string) {
     const skin = new THREE.MeshStandardMaterial({ color: '#c98f70', roughness: .8 });
     for (let i = 0; i < Math.min(24, Math.max(1, item.count)); i += 1) { const x=((i%6)-2.5)*.72,z=Math.floor(i/6)*.8; const body=new THREE.Mesh(new THREE.CylinderGeometry(.18,.23,.82,10),new THREE.MeshStandardMaterial({color:['#536a86','#8b6079','#526b5e','#a17150'][i%4],roughness:.8}));body.position.set(x,.75,z);group.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.17,12,10),skin);head.position.set(x,1.28,z);group.add(head); }
   } else if (item.kind === 'set-panel') {
-    const panel = new THREE.MeshStandardMaterial({ color: ['#171a20', '#1c2027', '#20242b'][Number(item.id.slice(-2)) % 3], roughness: .94, metalness: .03 });
+    const panelIndex = [...item.id].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 3;
+    const panel = new THREE.MeshStandardMaterial({ color: ['#171a20', '#1c2027', '#20242b'][panelIndex], roughness: .94, metalness: .03 });
     addBox(0, 0, 0, w, h, d, panel);
     addBox(-w * .37, 0, d * .68, .035, h * .985, .035, metal);
   } else if (item.kind === 'set-wing') {
     addBox(0, 0, 0, w, h, d, new THREE.MeshStandardMaterial({ color: '#11151b', roughness: .92 }));
     for (let section = 0; section < 7; section += 1) addBox(w * .62, 0, -d * .44 + section * d * .147, .055, h * .98, .055, metal);
   } else if (item.kind === 'set-roof') {
-    addBox(0, 0, 0, w, h, d, new THREE.MeshStandardMaterial({ color: '#0d1015', roughness: .88, metalness: .12 }));
-    addBox(0, -.2, d * .493, w, .38, .22, dark);
-    for (let rib = 0; rib < 7; rib += 1) addBox(0, -.21, -d * .4 + rib * d * .133, w * .98, .08, .09, metal);
+    const canopy = new THREE.MeshStandardMaterial({ color: '#080a0e', roughness: .86, metalness: .14, side: THREE.DoubleSide });
+    const rise = Math.max(.32, h * 1.25);
+    const slopeLength = Math.hypot(w / 2, rise);
+    const pitch = Math.atan2(rise, w / 2);
+    const leftRoof = new THREE.Mesh(new THREE.BoxGeometry(slopeLength, .16, d), canopy);
+    leftRoof.position.set(-w / 4, rise / 2, 0); leftRoof.rotation.z = pitch; leftRoof.castShadow = true; group.add(leftRoof);
+    const rightRoof = new THREE.Mesh(new THREE.BoxGeometry(slopeLength, .16, d), canopy);
+    rightRoof.position.set(w / 4, rise / 2, 0); rightRoof.rotation.z = -pitch; rightRoof.castShadow = true; group.add(rightRoof);
   } else if (item.kind === 'camera' || item.kind === 'rack' || item.kind === 'case' || item.kind === 'barrier' || item.kind === 'tent' || item.kind === 'microphone' || item.kind === 'instrument' || item.kind === 'decor') {
     if (item.kind === 'barrier') { addBox(0,h*.48,0,w,.08,.08,metal); for(const x of [-w*.45,w*.45]) addBox(x,h*.24,0,.06,h*.48,.06,metal); }
     else if (item.kind === 'tent') { addBox(0,h*.82,0,w,.12,d,new THREE.MeshStandardMaterial({color:'#e7e9ec'})); for(const x of [-w*.45,w*.45]) for(const z of [-d*.4,d*.4]) addBox(x,h*.4,z,.07,h*.8,.07,metal); }
@@ -598,7 +733,7 @@ export const StageBuilder: React.FC = () => {
   } = useProjectStore();
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(() => project.surfaces[0] ? `screen:${project.surfaces[0].id}` : null);
   const [toolMode, setToolMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
-  const [cameraView, setCameraView] = useState('Orbit');
+  const [cameraView, setCameraView] = useState('Front');
   const [screenContent, setScreenContent] = useState<'Stage Artwork' | 'Pixel Map'>('Stage Artwork');
   const [libraryTab, setLibraryTab] = useState<'Structure' | 'Lighting' | 'Effects' | 'Screens' | 'Furniture & Event Assets'>('Structure');
   const [librarySearch, setLibrarySearch] = useState('');
@@ -613,7 +748,7 @@ export const StageBuilder: React.FC = () => {
   const [lightIntensity, setLightIntensity] = useState(65);
   const [controlMode, setControlMode] = useState<'Auto' | 'Manual' | 'Fixed'>('Manual');
   const [snap, setSnap] = useState(true);
-  const [darkEnvironment, setDarkEnvironment] = useState(true);
+  const [darkEnvironment, setDarkEnvironment] = useState(false);
   const [cameraResetToken, setCameraResetToken] = useState(0);
   const [focusToken, setFocusToken] = useState(0);
   const [stageReady, setStageReady] = useState(false);
@@ -658,8 +793,11 @@ export const StageBuilder: React.FC = () => {
       localStorage.setItem('riggrid_individual_lights_seeded', '1');
     }
     const current = useProjectStore.getState();
-    if (!current.stageObjects.some((item) => item.id.startsWith('setup-center-'))) {
+    const designVersionKey = `riggrid_stage_design_v3_${current.project.id}`;
+    if (localStorage.getItem(designVersionKey) !== '1' || !current.stageObjects.some((item) => item.id.startsWith('setup-center-'))) {
       current.setStageObjects(buildConfiguredStageObjects(current.stageObjects, current.stageBuildConfig ?? DEFAULT_STAGE_BUILD_CONFIG));
+      localStorage.setItem(designVersionKey, '1');
+      current.saveProjectLocal();
     }
   }, [project.id]);
 
@@ -1292,6 +1430,11 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
     if (scene.fog) scene.fog.color.set(environmentColor);
     const floorMaterial = floorRef.current?.material as THREE.MeshStandardMaterial | undefined;
     floorMaterial?.color.set(darkEnvironment ? '#11131b' : '#707782');
+    const gridMaterial = helperRef.current?.material;
+    if (Array.isArray(gridMaterial)) {
+      gridMaterial[0]?.color.set(darkEnvironment ? '#26344d' : '#aeb4bd');
+      gridMaterial[1]?.color.set(darkEnvironment ? '#19202d' : '#c0c5cc');
+    }
     const named = modelGroupsRef.current;
     for (const [id, object] of named) {
       const item = stageObjects.find((entry) => entry.id === id);
@@ -1389,35 +1532,31 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
     const camera = cameraRef.current; const orbit = orbitRef.current;
     if (!camera || !orbit) return;
     const presets: Record<string, THREE.Vector3> = {
-      Orbit: new THREE.Vector3(14, 10, 24), Front: new THREE.Vector3(0, 5, 26),
-      Isometric: new THREE.Vector3(14, 10, 24), Left: new THREE.Vector3(-26, 7, 0),
-      Right: new THREE.Vector3(26, 7, 0), Rear: new THREE.Vector3(0, 5, -26),
+      Orbit: new THREE.Vector3(14, 10, 24), Front: new THREE.Vector3(0, .25, 26),
+      Isometric: new THREE.Vector3(14, 10, 24), Left: new THREE.Vector3(-26, 2, 0),
+      Right: new THREE.Vector3(26, 2, 0), Rear: new THREE.Vector3(0, .25, -26),
       Top: new THREE.Vector3(.01, 28, .01), Bottom: new THREE.Vector3(.01, -24, .01),
     };
-    if (cameraView === 'Orbit' || cameraView === 'Isometric') {
-      const scene = sceneRef.current;
-      const bounds = new THREE.Box3();
-      scene?.updateMatrixWorld(true);
-      scene?.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (mesh.isMesh && mesh.visible && object !== floorRef.current && !object.userData.stageEditorHelper) bounds.expandByObject(object);
-      });
-      if (!bounds.isEmpty()) {
-        const center = bounds.getCenter(new THREE.Vector3());
-        const size = bounds.getSize(new THREE.Vector3());
-        const verticalFov = THREE.MathUtils.degToRad(camera.fov);
-        const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(.2, camera.aspect));
-        const fitFov = Math.min(verticalFov, horizontalFov);
-        const radius = Math.max(.5, size.length() / 2);
-        const distance = radius / Math.sin(fitFov / 2) * 1.08;
-        camera.position.copy(center).add(new THREE.Vector3(1, .42, 1.7).normalize().multiplyScalar(distance));
-        orbit.target.copy(center);
-      } else {
-        camera.position.copy(presets.Orbit);
-        orbit.target.set(0, 3.6, 0);
-      }
+    const bounds = new THREE.Box3();
+    sceneRef.current?.updateMatrixWorld(true);
+    entitiesRef.current.forEach((object) => {
+      if (object.visible) bounds.expandByObject(object);
+    });
+    if (!bounds.isEmpty()) {
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+      const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(.2, camera.aspect));
+      const fitFov = Math.min(verticalFov, horizontalFov);
+      const radius = Math.max(.5, size.length() / 2);
+      const distance = radius / Math.sin(fitFov / 2) * .55;
+      const direction = cameraView === 'Orbit' || cameraView === 'Isometric'
+        ? new THREE.Vector3(1, .42, 1.7)
+        : (presets[cameraView] ?? presets.Front);
+      camera.position.copy(center).add(direction.normalize().multiplyScalar(distance));
+      orbit.target.copy(center);
     } else {
-      camera.position.copy(presets[cameraView] ?? presets.Orbit);
+      camera.position.copy(presets[cameraView] ?? presets.Front);
       orbit.target.set(0, 3.6, 0);
     }
     orbit.minPolarAngle = cameraView === 'Top' ? 0 : .01;
