@@ -282,6 +282,34 @@ function createScreenTexture(surface: ReturnType<typeof useProjectStore.getState
   return texture;
 }
 
+function createWoodGrainTexture(baseColor: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.fillStyle = baseColor;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  for (let band = 0; band < 42; band += 1) {
+    const y = band * 6.4;
+    context.beginPath();
+    context.moveTo(0, y);
+    for (let x = 0; x <= canvas.width; x += 16) {
+      const wave = Math.sin(x * .018 + band * 1.7) * 2.2 + Math.sin(x * .047 + band) * .8;
+      context.lineTo(x, y + wave);
+    }
+    context.strokeStyle = band % 3 === 0 ? 'rgba(45,20,8,.16)' : 'rgba(255,220,170,.09)';
+    context.lineWidth = band % 5 === 0 ? 2 : 1;
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1.6, 1);
+  return texture;
+}
+
 function createPrimitive(item: StageObject, accent: string) {
   const group = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: '#707988', metalness: .72, roughness: .36 });
@@ -398,12 +426,37 @@ function createPrimitive(item: StageObject, accent: string) {
     for (const x of [-w * .46, w * .46]) addBox(x, h * .54, 0, w * .12, h * .52, d, fabric);
     for (const x of [-w * .4, w * .4]) for (const z of [-d * .35, d * .35]) addBox(x, .08, z, .07, .16, .07, metal);
   } else if (item.kind === 'table') {
-    const topMaterial = new THREE.MeshStandardMaterial({ color: item.color ?? '#8e603f', roughness: .42 });
+    const topMaterial = new THREE.MeshStandardMaterial({
+      color: '#ffffff', map: createWoodGrainTexture(item.color ?? '#8e603f') ?? undefined,
+      roughness: .38, metalness: .02,
+    });
+    const tableFrame = new THREE.MeshStandardMaterial({ color: '#282c33', metalness: .78, roughness: .28 });
     const round = /round|cocktail/i.test(item.name);
-    if (round) { const top = new THREE.Mesh(new THREE.CylinderGeometry(w * .5, w * .5, Math.max(.08, h * .12), 32), topMaterial); top.position.y = h * .86; top.castShadow = true; group.add(top); }
-    else addBox(0, h * .86, 0, w, Math.max(.08, h * .12), d, topMaterial);
+    const topThickness = Math.max(.055, h * .12);
+    const topY = h * .86;
+    if (round) {
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(w * .5, w * .5, topThickness, 48), topMaterial);
+      top.position.y = topY; top.castShadow = true; top.receiveShadow = true; group.add(top);
+    } else {
+      addBox(0, topY, 0, w, topThickness, d, topMaterial);
+      addBox(0, topY - topThickness * .72, 0, w * .88, .035, d * .86, tableFrame);
+    }
     const legCount = round ? 1 : 4;
-    for (let i = 0; i < legCount; i += 1) { const x = round ? 0 : (i % 2 ? 1 : -1) * w * .42; const z = round ? 0 : (i > 1 ? 1 : -1) * d * .4; addBox(x, h * .42, z, .08, h * .82, .08, metal); }
+    for (let i = 0; i < legCount; i += 1) {
+      const x = round ? 0 : (i % 2 ? 1 : -1) * w * .42;
+      const z = round ? 0 : (i > 1 ? 1 : -1) * d * .4;
+      if (round) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(.055, .085, h * .75, 20), tableFrame);
+        stem.position.set(x, h * .39, z); stem.castShadow = true; group.add(stem);
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(.2, .24, .045, 24), tableFrame);
+        foot.position.set(x, .025, z); foot.castShadow = true; group.add(foot);
+      } else {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(.035, .055, h * .78, 12), tableFrame);
+        leg.position.set(x, h * .39, z); leg.castShadow = true; group.add(leg);
+        const foot = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 8), tableFrame);
+        foot.position.set(x, .04, z); group.add(foot);
+      }
+    }
   } else if (item.kind === 'plant' || item.kind === 'flower') {
     const green = new THREE.MeshStandardMaterial({ color: item.kind === 'flower' ? '#bd4f89' : '#39794f', roughness: .8 });
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(.22, .16, .34, 16), new THREE.MeshStandardMaterial({ color: '#625146', roughness: .65 })); pot.position.y = .17; group.add(pot);
@@ -681,6 +734,14 @@ export const StageBuilder: React.FC = () => {
     })),
   ], [stageObjects, project.surfaces]);
 
+  const resetStageView = () => {
+    setCameraView('Orbit');
+    setCameraResetToken((value) => value + 1);
+    setSelectedEntityId(null);
+    setToolMode('translate');
+    setShowGuides(true);
+  };
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(190px, 240px) minmax(0, 1fr) minmax(220px, 270px)', background: '#090b11', color: '#edf0f6' }}>
       <aside style={panelStyle}>
@@ -755,6 +816,7 @@ export const StageBuilder: React.FC = () => {
           <button type="button" onClick={exportGlb} style={toolButton} title="Export GLB"><ArrowDownToLine size={14} /></button>
           <button type="button" onClick={exportGltf} style={toolButton} title="Export GLTF">GLTF</button>
           <button type="button" onClick={exportPng} style={toolButton} title="Export viewport PNG">PNG</button>
+          <button type="button" onClick={resetStageView} style={activeTool} title="Restore the full stage default view"><RotateCcw size={14} /> Reset View</button>
         </div>
         <StageViewport
           surfaces={project.surfaces}
@@ -813,7 +875,6 @@ export const StageBuilder: React.FC = () => {
           <button type="button" aria-label="Scale tool" title={selectedScreen ? 'Resize LED panels in the 2D Pixel Map inspector' : 'Scale (R)'} disabled={!!selectedScreen} onClick={() => setToolMode('scale')} style={toolMode === 'scale' ? activeTool : toolButton}><Maximize2 size={15} /></button>
           <button type="button" aria-label="Toggle snapping" title={snap ? 'Turn grid snapping off' : 'Turn grid snapping on'} onClick={() => setSnap((value) => !value)} style={snap ? activeTool : toolButton}><Magnet size={15} /></button>
           <button type="button" aria-label="Toggle grid" title="Toggle measurement grid" onClick={() => setShowGuides((value) => !value)} style={showGuides ? activeTool : toolButton}><Layers size={15} /></button>
-          <button type="button" aria-label="Reset camera" title="Reset camera" onClick={() => { setCameraView('Orbit'); setCameraResetToken((value) => value + 1); }} style={toolButton}><RotateCcw size={15} /></button>
           <button type="button" aria-label="Focus selected object" title="Focus selected object (F)" onClick={() => setFocusToken((value) => value + 1)} style={toolButton}><Focus size={15} /></button>
           <button type="button" aria-label="Fullscreen stage" title="Fullscreen" onClick={() => { const element = viewportSectionRef.current; if (document.fullscreenElement) void document.exitFullscreen(); else void element?.requestFullscreen(); }} style={toolButton}><Maximize2 size={15} /></button>
         </div>
@@ -1173,11 +1234,36 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
       Right: new THREE.Vector3(26, 7, 0), Rear: new THREE.Vector3(0, 5, -26),
       Top: new THREE.Vector3(.01, 28, .01), Bottom: new THREE.Vector3(.01, -24, .01),
     };
-    camera.position.copy(presets[cameraView] ?? presets.Orbit);
+    if (cameraView === 'Orbit' || cameraView === 'Isometric') {
+      const scene = sceneRef.current;
+      const bounds = new THREE.Box3();
+      scene?.updateMatrixWorld(true);
+      scene?.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh && mesh.visible && object !== floorRef.current && !object.userData.stageEditorHelper) bounds.expandByObject(object);
+      });
+      if (!bounds.isEmpty()) {
+        const center = bounds.getCenter(new THREE.Vector3());
+        const size = bounds.getSize(new THREE.Vector3());
+        const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+        const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(.2, camera.aspect));
+        const fitFov = Math.min(verticalFov, horizontalFov);
+        const radius = Math.max(.5, size.length() / 2);
+        const distance = radius / Math.sin(fitFov / 2) * 1.08;
+        camera.position.copy(center).add(new THREE.Vector3(1, .42, 1.7).normalize().multiplyScalar(distance));
+        orbit.target.copy(center);
+      } else {
+        camera.position.copy(presets.Orbit);
+        orbit.target.set(0, 3.6, 0);
+      }
+    } else {
+      camera.position.copy(presets[cameraView] ?? presets.Orbit);
+      orbit.target.set(0, 3.6, 0);
+    }
     orbit.minPolarAngle = cameraView === 'Top' ? 0 : .01;
     orbit.maxPolarAngle = cameraView === 'Bottom' ? Math.PI : Math.PI * .49;
-    orbit.target.set(0, 3.6, 0); orbit.update();
-  }, [cameraView, cameraResetToken]);
+    orbit.update();
+  }, [cameraView, cameraResetToken, modelRevision]);
 
   useEffect(() => {
     const camera = cameraRef.current; const orbit = orbitRef.current;
