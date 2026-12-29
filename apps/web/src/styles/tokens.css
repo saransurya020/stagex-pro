@@ -1,0 +1,79 @@
+:root {
+  --bg-canvas: #0b0e14;
+  --bg-panel: #121721;
+  --bg-elevated: #1a2130;
+  --border-subtle: #263042;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-engineering: #38bdf8;
+  --status-verified: #10b981;
+  --status-warning: #f59e0b;
+  --status-critical: #ef4444;
+  --phase-l1: #ef4444;
+  --phase-l2: #eab308;
+  --phase-l3: #3b82f6;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.stagex-logo-full { display: block; width: auto; height: 38px; object-fit: contain; }
+.stagex-logo-compact { display: none; width: 34px; height: 34px; object-fit: contain; }
+
+@media (max-width: 760px) {
+  .stagex-logo-full { display: none; }
+  .stagex-logo-compact { display: block; }
+}
+
+.theme-foh-outdoor {
+  --bg-canvas: #f8fafc;
+  --bg-panel: #ffffff;
+  --bg-elevated: #e2e8f0;
+  --border-subtle: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --accent-engineering: #0284c7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .led-editor-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-panel);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 3px;
+}

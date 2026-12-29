@@ -1,0 +1,17 @@
+{
+  "name": "STAGEX PRO — Professional 3D Stage Design",
+  "short_name": "STAGEX PRO",
+  "description": "Design. Visualize. Control.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090D12",
+  "theme_color": "#090D12",
+  "icons": [
+    {
+      "src": "/brand/stagex-pro-app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

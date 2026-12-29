@@ -1,0 +1,93 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prism • LED Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c0e13;color:#edf0f6;font:13px Arial,sans-serif;color-scheme:dark;--line:#2a2e38;--a:#bbff60}header,nav,footer,.row{display:flex;align-items:center;gap:8px}header,nav,footer{padding:0 18px;border-bottom:1px solid var(--line);background:#15171e}header{height:64px}strong{font-size:20px;letter-spacing:-1px}i{color:var(--a);font-size:30px}small,label,footer,summary{color:#a5adbf;font-size:12px}b{font-weight:600}button,input,select{font:inherit;color:inherit;background:#222630;border:1px solid #323743;border-radius:7px;padding:9px;min-width:0}button,select,summary{cursor:pointer}button:hover,button.on{color:var(--a);border-color:#779b49;background:#263222}.primary{background:var(--a);color:#10150c;font-weight:bold}.grow{flex:1}main{display:grid;grid-template-columns:198px 1fr 264px;height:calc(100dvh - 100px)}aside{background:#14161d;overflow:auto;border-right:1px solid var(--line);border-left:1px solid var(--line)}section{padding:16px;border-bottom:1px solid var(--line)}h4{margin:0 0 15px;color:#a6adbd;font-size:11px;letter-spacing:1.5px}article{display:flex;flex-direction:column;min-width:0;min-height:0}nav{height:54px;background:#101218;flex-shrink:0}#surface{flex:1;position:relative}canvas{width:100%;height:100%;position:absolute;touch-action:none;cursor:grab}footer{height:36px;border-top:1px solid var(--line)}.pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}label{display:block;margin-bottom:10px}label>*{width:100%;margin-top:6px}#walls button{width:100%;text-align:left;margin-bottom:7px;line-height:1.6}#stats b{display:block;font:16px monospace;margin:4px 0 17px}#hint{text-align:center;padding:12px;color:#aab1c1;font-size:12px}#notice{color:#ffc276;line-height:1.6}#dims{line-height:1.7;color:var(--a)}#project{width:170px;background:none;border-color:transparent}#project:hover{border-color:#555}#pattern{max-width:110px}
+@media(max-width:930px){main{grid-template-columns:1fr 230px;grid-template-rows:1fr auto}aside:first-child{grid-row:2;grid-column:1;max-height:155px}article{grid-area:1/1}aside:last-child{grid-area:1/2/3/3}#walls,#stats{display:flex;gap:8px;overflow:auto}#walls button{min-width:120px}#stats b{margin:0}nav,header{padding:5px;gap:4px;flex-wrap:wrap;height:auto}#project{width:110px}}
+@media(max-width:680px){main{display:flex;flex-direction:column;height:auto}article{order:-1;height:54vh;position:sticky;top:0;background:#101218;z-index:2}aside:first-child{max-height:none}nav button{padding:7px}footer{height:auto;padding:10px}header strong{font-size:16px}}
+</style>
+<header><i>◢</i><strong>Prism</strong><small>LED STUDIO</small><input id="project" aria-label="Project name" value="Aurora Live"><div class="grow"></div><button onclick="undo()" title="Undo">↶</button><button onclick="undo(true)" title="Redo">↷</button><button onclick="el('file').click()">Open</button><input hidden type=file id=file accept=".json"><button onclick="download(state(),'json')">Save project</button><button class=primary onclick="png()">↓ PNG</button></header>
+<main><aside><section><h4>SCREENS</h4><div id=walls></div><button style="width:100%" onclick="add()">＋ Add screen</button></section><section><h4>PROJECT TOTALS</h4><div id=stats></div><div id=notice></div></section><section><button onclick="csv()">↓ Wiring CSV</button><p><small>Ports are estimated per screen. Verify power and data limits against your hardware.</small></p></section></aside>
+<article><nav><button id=m0 onclick="mode(0)">▦ 2D Map</button><button id=m1 onclick="mode(1)">◇ 3D Stage</button><button id=m2 onclick="mode(2)">⌁ Wiring</button><span class=grow></span><select id=pattern aria-label="Test pattern" onchange="draw()"><option>Aurora</option><option>Color bars</option><option>Numbers</option><option>White</option><option>Red</option><option>Green</option><option>Blue</option></select><button onclick="zoom(.82)">−</button><button onclick="fit()">Fit</button><button onclick="zoom(1.22)">+</button></nav><div id=surface><canvas id=c></canvas></div><div id=hint></div></article>
+<aside><section><h4>SCREEN PROPERTIES</h4><label>Name<input id=title maxlength=32></label><div class=pair id=layout></div><div id=dims></div></section>
+<section><h4>CABINET</h4><label>Preset<select id=preset><option value="">Custom</option><option value=192>P2.604 · 500 mm</option><option value=168>P2.976 · 500 mm</option><option value=128>P3.906 · 500 mm</option><option value=104>P4.808 · 500 mm</option></select></label><div class=pair id=panel></div></section>
+<section><h4>3D STAGE</h4><div class=pair id=stage></div><small>Flat wall position follows the pixel map at its native pitch. Y increases downward.</small></section>
+<section><h4>DATA & POWER</h4><div id=power></div><label>Serpentine route<select id=route><option>Rows</option><option>Columns</option></select></label><div class=row><button onclick="add(true)">Duplicate</button><button onclick="removeWall()">Delete</button></div></section></aside></main>
+<footer><span style="color:var(--a)">● Offline</span><span id=status></span><span class=grow></span>Prism 0.1</footer>
+<script>
+const el=id=>document.getElementById(id),canvas=el('c'),ctx=canvas.getContext('2d'),tau=Math.PI*2,clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
+const base={title:'Main',cols:12,rows:7,x:640,y:0,pw:128,ph:128,mw:500,mh:500,z:0,yaw:0,arc:0,watts:180,cap:650000,route:'Rows'}
+let list=[{...base},{...base,title:'Left wing',cols:4,x:0,yaw:24},{...base,title:'Right wing',cols:4,x:2304,yaw:-24}],sel=0,view=0,scale=1,ox=0,oy=0,az=.28,tilt=.22,historyBack=[],forward=[],hit=[],drag,unit
+let fields={layout:[['cols','Columns',1,80],['rows','Rows',1,80],['x','X · px',0,65000],['y','Y · px',0,65000]],panel:[['mw','Width · mm',1,5000],['mh','Height · mm',1,5000],['pw','Width · px',1,2048],['ph','Height · px',1,2048]],stage:[['z','Depth · cm',-5000,5000],['yaw','Yaw · °',-180,180],['arc','Curve · °',-180,180]],power:[['watts','Max watts / cabinet',0,10000],['cap','Pixel budget / port',1,10000000]]}
+const nums=Object.values(fields).flat(),width=a=>a.cols*a.pw,height=a=>a.rows*a.ph,count=a=>a.cols*a.rows,capacity=a=>Math.floor(a.cap/(a.pw*a.ph)),right=()=>Math.max(...list.map(a=>a.x+width(a))),bottom=()=>Math.max(...list.map(a=>a.y+height(a))),sum=f=>list.reduce((v,a)=>v+f(a),0)
+for(let [id,arr] of Object.entries(fields))for(let [k,label,min,max] of arr)el(id).innerHTML+='<label>'+label+'<input type=number id='+k+' min='+min+' max='+max+'></label>'
+function state(){return JSON.stringify({name:el('project').value,list,sel})}
+function remember(s=state()){historyBack.push(s);if(historyBack.length>80)historyBack.shift();forward=[]}
+function restore(s){let d=JSON.parse(s);if(typeof d.name!='string'||!Array.isArray(d.list)||!d.list.length||d.list.length>48||!d.list.every(a=>typeof a.title=='string'&&['Rows','Columns'].includes(a.route)&&nums.every(([k,l,min,max])=>Number.isInteger(a[k])&&a[k]>=min&&a[k]<=max))||d.list.reduce((v,a)=>v+count(a),0)>12000)throw Error('Invalid project or over 12,000 cabinets');list=d.list;sel=Number.isInteger(d.sel)&&list[d.sel]?d.sel:0;el('project').value=d.name;fit();sync()}
+function undo(redo=false){let from=redo?forward:historyBack;if(from.length){(redo?historyBack:forward).push(state());restore(from.pop())}}
+el('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let s=await f.text(),old=state();restore(s);remember(old)}catch(err){alert(err.message)}e.target.value=''}
+for(let k of Object.keys(base))el(k).onchange=()=>{let a=list[sel],f=nums.find(r=>r[0]==k),v=el(k).value;remember();a[k]=f?clamp(Math.round(+v),f[2],f[3]):v.trim()||'Screen';if(sum(count)>12000){undo();alert('12,000 cabinet limit');return}sync()}
+el('preset').onchange=e=>{let n=+e.target.value;if(n){remember();Object.assign(list[sel],{mw:500,mh:500,pw:n,ph:n});sync()}}
+function add(copy=false){let a={...(copy?list[sel]:base),title:copy?list[sel].title+' copy':'Screen '+(list.length+1),x:right()+64};if(list.length>=48||sum(count)+count(a)>12000||a.x>65000)return alert('Project limit reached');remember();sel=list.push(a)-1;fit();sync()}
+function removeWall(){if(list.length==1)return alert('Keep one screen');remember();list.splice(sel,1);sel=0;sync()}
+function sync(){let a=list[sel];for(let k of Object.keys(base))el(k).value=a[k];el('preset').value=a.mw==500&&a.mh==500&&a.pw==a.ph&&[192,168,128,104].includes(a.pw)?a.pw:''
+el('walls').replaceChildren();list.forEach((s,i)=>{let b=document.createElement('button');b.className=i==sel?'on':'';b.textContent=(i==sel?'◉ ':'○ ')+s.title;b.append(document.createElement('br'));let sub=document.createElement('small');sub.textContent=width(s)+' × '+height(s)+' px';b.append(sub);b.onclick=()=>{sel=i;sync()};el('walls').append(b)})
+el('dims').textContent=width(a)+' × '+height(a)+' px · '+count(a)+' cabinets • '+a.cols*a.mw/1000+' × '+a.rows*a.mh/1000+' m'
+let bad=list.some(s=>!capacity(s)),over=list.some((s,i)=>list.slice(i+1).some(t=>s.x<t.x+width(t)&&t.x<s.x+width(s)&&s.y<t.y+height(t)&&t.y<s.y+height(s)))
+el('stats').innerHTML=['Canvas · px',right()+' × '+bottom(),'Active pixels',sum(s=>width(s)*height(s)).toLocaleString(),'Cabinets',sum(count),'Area',(sum(s=>count(s)*s.mw*s.mh)/1e6).toFixed(2)+' m²','Peak load',(sum(s=>count(s)*s.watts)/1000).toFixed(2)+' kW','Data ports',bad?'Invalid':sum(s=>Math.ceil(count(s)/capacity(s)))].map((v,i)=>i%2?'<b>'+v+'</b>':'<small>'+v+'</small>').join('')
+el('notice').textContent=(over?'Screens overlap. ':'')+(bad?'Cabinet exceeds port budget. ':'')+(right()>3840||bottom()>2160?'Exceeds UHD canvas.':'')
+try{localStorage.setItem('prism01',state())}catch{}draw()}
+el('project').onchange=sync
+function mode(n){view=n;[0,1,2].forEach(i=>el('m'+i).classList.toggle('on',i==n));el('hint').textContent=['Drag screens • Shift for 1 px precision • Drag background to pan','Drag to orbit • Scroll to zoom • Select screens in sidebar','Top-left start • Colors separate ports • Labels show port.sequence'][n];fit()}
+function zoom(f){scale=clamp(scale*f,.15,20);draw()}
+function fit(){scale=1;ox=oy=0;az=.28;tilt=.22;draw()}
+function route(a,n){let row=a.route=='Rows',d=row?a.cols:a.rows,j=Math.floor(n/d),i=j%2?d-1-n%d:n%d;return row?[i,j]:[j,i]}
+function tile(g,a,i,j,x,y,w,h,grid=true){
+let u=(i+.5)/a.cols,v=(j+.5)/a.rows,p=el('pattern').value
+let color=p=='Aurora'?'hsl('+(205+108*v+47*Math.sin(u*5+v*3+a.x*.002))+' 95% '+(51+17*Math.cos(u*7-v*5))+'%)':p=='Color bars'?['white','yellow','cyan','lime','magenta','red','blue','black'][Math.floor(u*8)]:p=='Numbers'?'#24334b':p
+g.fillStyle=color;g.fillRect(x,y,w,h);if(grid){g.strokeStyle='#06091588';g.lineWidth=.85;g.strokeRect(x,y,w,h)}
+if(p=='Numbers'){g.fillStyle='white';g.font=Math.min(w*.32,h*.55)+'px monospace';g.textAlign='center';g.fillText(1+j*a.cols+i,x+w/2,y+h*.62,w*.92)}}
+function draw(){let W=canvas.clientWidth,H=canvas.clientHeight,g=ctx,D=Math.min(2,devicePixelRatio);canvas.width=W*D;canvas.height=H*D;g.scale(D,D);hit=[];g.fillStyle='#0c0e14';g.fillRect(0,0,W,H);g.textAlign='center'
+el('status').textContent=' • '+list.length+' screens  /  '+Math.round(scale*100)+'% of fit'
+if(view==1)return stageView(g,W,H)
+g.fillStyle='#262a34';for(let x=ox%20;x<W;x+=20)for(let y=oy%20;y<H;y+=20)g.fillRect(x,y,1.4,1.4)
+unit=Math.min(W*.85/right(),H*.7/bottom())*scale
+let X=(W-unit*right())/2+ox,Y=(H-unit*bottom())/2+oy
+list.forEach((a,k)=>{let x=X+a.x*unit,y=Y+a.y*unit,w=a.pw*unit,h=a.ph*unit,A=w*a.cols,B=h*a.rows;hit.push([x,y,A,B]);g.fillStyle=k==sel?'#bbff60':'#ccd2df';g.font='bold 12px Arial';g.fillText(a.title,x+A/2,y-14,A+6);g.font='11px monospace';g.fillText(width(a)+' × '+height(a),x+A/2,y+B+21,A+12)
+for(let n=0;n<count(a);n++){let [i,j]=route(a,n),l=x+i*w,t=y+j*h
+if(!view)tile(g,a,i,j,l,t,w,h)
+else{let d=capacity(a)||1,r=n%d,p=Math.floor(n/d),color=capacity(a)?'hsl('+p*97+' 85% 70%)':'red'
+g.fillStyle='#1c2130';g.fillRect(l+1,t+1,w-2,h-2);g.strokeStyle=color;g.fillStyle=color;g.lineWidth=2
+if(r){let [b,c]=route(a,n-1);g.beginPath();g.moveTo(x+(b+.5)*w,y+(c+.65)*h);g.lineTo(l+w*.5,t+h*.65);g.stroke()}
+g.beginPath();g.arc(l+w*.5,t+h*.65,Math.min(w*.18,r?2:5),0,tau);g.fill();if(w>17){g.font=Math.min(w*.26,h*.3,12)+'px monospace';g.fillText(p+1+'.'+(r+1),l+w/2,t+h*.39,w*.94)}}}
+g.strokeStyle=k==sel?'#bbff60':'#727988';g.lineWidth=k==sel?2:1;g.strokeRect(x-2,y-2,A+4,B+4)
+if(k==sel)for(let s of [x,x+A])for(let t of [y,y+B]){g.fillStyle='#bbff60';g.fillRect(s-3,t-3,6,6)}
+})}
+function stageView(g,W,H){
+let sin=Math.sin,cos=Math.cos,faces=[],all=[],floor=0
+for(let a of list){let w=a.mw/1000,h=a.mh/1000,b=a.arc*Math.PI/180,r=a.yaw*Math.PI/180
+function point(i,j){let d=(i-a.cols/2)*w,q=b*d/(w*a.cols),u=b?sin(q)*w*a.cols/b:d,v=b?(1-cos(q))*w*a.cols/b:0
+return [(a.x/a.pw+a.cols/2)*w+u*cos(r)-v*sin(r),(a.y/a.ph+j)*h,a.z/100+u*sin(r)+v*cos(r)]}
+for(let i=0;i<a.cols;i++)for(let j=0;j<a.rows;j++){let pts=[point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)];all.push(...pts);faces.push({a,i,j,pts})}}
+let bounds=[0,1,2].map(i=>all.reduce(([l,h],p)=>[Math.min(l,p[i]),Math.max(h,p[i])],[Infinity,-Infinity])),[cx,cy,cz]=bounds.map(([l,h])=>(l+h)/2),size=Math.max(...bounds.map(([l,h])=>h-l)),R=size*2.6
+floor=bounds[1][1]+.12*size
+function project([x,y,z]){x-=cx;y-=cy;z-=cz;let d=z*cos(az)-x*sin(az),depth=d*cos(tilt)+y*sin(tilt),s=Math.min(W*.79,H*1.15)*scale/size*R/(R-depth);return[W/2+s*(x*cos(az)+z*sin(az)),H*.45+s*(y*cos(tilt)-d*sin(tilt)),depth]}
+function path(pts){g.beginPath();pts.forEach(([x,y])=>g.lineTo(x,y));g.stroke()}
+let glow=g.createRadialGradient(W/2,H*.45,0,W/2,H*.45,W*.6);glow.addColorStop(0,'#312357');glow.addColorStop(1,'#090b11');g.fillStyle=glow;g.fillRect(0,0,W,H)
+g.strokeStyle='#ffffff1c';for(let i=-12;i<=12;i++){let n=i*size/10;for(let p of [0,1])path([-1,1].map(k=>project([cx+(p?n:k*size*1.2),floor,cz+(p?k*size*1.2:n)])))}
+for(let f of faces){f.ps=f.pts.map(project);f.d=f.ps.reduce((s,p)=>s+p[2],0)}
+for(let {ps,a,i,j} of faces.sort((a,b)=>a.d-b.d)){let [l,t]=ps[0];g.save();g.beginPath();ps.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.clip();g.translate(l,t);g.transform((ps[1][0]-l)/100,(ps[1][1]-t)/100,(ps[3][0]-l)/100,(ps[3][1]-t)/100,0,0);tile(g,a,i,j,0,0,100,100,false);g.restore();g.strokeStyle='#0c10216e';path([...ps,ps[0]])}}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);let x=e.offsetX,y=e.offsetY,k=hit.findLastIndex(([l,t,w,h])=>x>=l&&x<=l+w&&y>=t&&y<=t+h);if(k>=0){sel=k;sync()}drag={x,y,k,ox,oy,az,tilt,a:{...list[sel]},old:state(),unit,X:hit[k]?.[0],Y:hit[k]?.[1]}}
+canvas.onpointermove=e=>{if(!drag)return;let d=drag,x=e.offsetX-d.x,y=e.offsetY-d.y
+if(view==1){az=d.az+x*.008;tilt=clamp(d.tilt+y*.006,-1.3,1.3)}
+else if(d.k<0){ox=d.ox+x;oy=d.oy+y}
+else{let a=list[d.k],snap=e.shiftKey?1:8;for(let [k,v] of [['x',x],['y',y]])a[k]=clamp(Math.round((d.a[k]+v/d.unit)/snap)*snap,0,65000)
+sync();ox+=d.X+(a.x-d.a.x)*d.unit-hit[d.k][0];oy+=d.Y+(a.y-d.a.y)*d.unit-hit[d.k][1]}
+draw()}
+canvas.onlostpointercapture=()=>{if(drag&&drag.old!=state())remember(drag.old);drag=null}
+canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12)}
+function download(data,ext){let a=document.createElement('a');a.download=(el('project').value||'Prism')+'.'+ext;a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+function png(){let c=canvas;if(view==0){if(right()*bottom()>36000000||Math.max(right(),bottom())>16000)return alert('Map too large for PNG. Reduce canvas size.');c=document.createElement('canvas');c.width=right();c.height=bottom();let g=c.getContext('2d');g.fillStyle='black';g.fillRect(0,0,c.width,c.height);for(let a of list)for(let i=0;i<a.cols;i++)for(let j=0;j<a.rows;j++)tile(g,a,i,j,a.x+i*a.pw,a.y+j*a.ph,a.pw,a.ph)}
+c.toBlob(b=>b?download(b,'png'):alert('PNG failed'))}
+function csv(){if(list.some(a=>!capacity(a)))return alert('Check port budget');let lines=['Screen ID,Screen,Port on screen,Sequence,Column,Row,X px,Y px,Width px,Height px,Watts'];list.forEach((a,k)=>{for(let n=0;n<count(a);n++){let [i,j]=route(a,n),d=capacity(a);lines.push([k+1,'"'+a.title.replace(/^[\s=+@-]+/,'').replaceAll('"','""')+'"',1+Math.floor(n/d),1+n%d,i+1,j+1,a.x+i*a.pw,a.y+j*a.ph,a.pw,a.ph,a.watts].join(','))}});download(lines.join('\r\n'),'csv')}
+document.onkeydown=e=>{if(e.target.matches('input,select'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='z'){e.preventDefault();undo(e.shiftKey)}if(e.key=='f')fit()}
+try{let stored=localStorage.getItem('prism01');if(stored)restore(stored)}catch{}mode(0);sync();new ResizeObserver(draw).observe(el('surface'))
+</script></html>
