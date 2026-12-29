@@ -7,6 +7,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import {
   ArrowDownToLine,
   Box,
+  ChevronDown,
   Eye,
   EyeOff,
   Focus,
@@ -505,6 +506,8 @@ export const StageBuilder: React.FC = () => {
   const [libraryTab, setLibraryTab] = useState<'Structure' | 'Lighting' | 'Effects' | 'Screens' | 'Furniture & Event Assets'>('Structure');
   const [librarySearch, setLibrarySearch] = useState('');
   const [toolboxMode, setToolboxMode] = useState<'AI Assisted' | 'Pro Editor'>('Pro Editor');
+  const [sceneObjectsExpanded, setSceneObjectsExpanded] = useState(false);
+  const [dmxExpanded, setDmxExpanded] = useState(true);
   const [showGuides, setShowGuides] = useState(true);
   const [show, setShow] = useState(false);
   const [showLighting, setShowLighting] = useState(true);
@@ -733,6 +736,12 @@ export const StageBuilder: React.FC = () => {
       x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1, width: 0, height: 0, depth: 0, count: surface.columns * surface.rows, visible: true,
     })),
   ], [stageObjects, project.surfaces]);
+  const activeLibraryCount = libraryTab === 'Screens'
+    ? project.surfaces.length
+    : stageObjects.filter((item) => !item.surfaceId && (
+      LIBRARY.some((asset) => asset.category === libraryTab && asset.kind === item.kind)
+      || (libraryTab === 'Lighting' && item.modelChildIndex !== undefined)
+    )).length;
 
   const resetStageView = () => {
     setCameraView('Orbit');
@@ -743,56 +752,64 @@ export const StageBuilder: React.FC = () => {
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(190px, 240px) minmax(0, 1fr) minmax(220px, 270px)', background: '#090b11', color: '#edf0f6' }}>
-      <aside style={panelStyle}>
-        <div style={{ padding: 14, borderBottom: '1px solid #2b2f38' }}>
-          <div style={{ color: BRAND.colors.green, fontSize: 10, letterSpacing: 1.6, fontWeight: 800 }}>{BRAND.name}</div>
-          <div style={{ fontWeight: 700, fontSize: 16, marginTop: 5 }}>TOOLBOX</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginTop: 10 }}>
-            {(['AI Assisted', 'Pro Editor'] as const).map((mode) => <button key={mode} type="button" onClick={() => setToolboxMode(mode)} style={toolboxMode === mode ? activeTabStyle : tabStyle}>{mode}</button>)}
+    <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(255px, 285px) minmax(0, 1fr) minmax(220px, 270px)', background: '#090b11', color: '#edf0f6' }}>
+      <aside style={{ ...panelStyle, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ padding: '13px 14px 10px', borderBottom: '1px solid #2b2f38' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 750, fontSize: 15 }}><Box size={16} color="#19d9bd" />Toolbox</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginTop: 11, padding: 3, border: '1px solid #2b2f38', borderRadius: 9, background: '#0b0d13' }}>
+            {(['AI Assisted', 'Pro Editor'] as const).map((mode) => <button key={mode} type="button" onClick={() => setToolboxMode(mode)} style={{ ...(toolboxMode === mode ? activeTabStyle : tabStyle), justifyContent: 'center', padding: '7px 5px', fontSize: 10 }}>{mode === 'AI Assisted' ? '✧  AI Assisted' : '⚙  Pro Editor'}</button>)}
           </div>
           <input aria-label="Search stage assets" placeholder="Search assets…" value={librarySearch} onChange={(event) => setLibrarySearch(event.target.value)} style={{ ...controlStyle, width: '100%', marginTop: 9 }} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 9 }}>
-            {(['Structure', 'Lighting', 'Effects', 'Screens', 'Furniture & Event Assets'] as const).map((tab) => (
-              <button key={tab} type="button" onClick={() => setLibraryTab(tab)} style={{ ...(libraryTab === tab ? activeTabStyle : tabStyle), justifyContent: 'space-between', padding: '7px 9px' }}><span>{tab === 'Effects' ? 'Pyro & SFX' : tab}</span><span style={{ opacity: .65, fontSize: 10 }}>{LIBRARY.filter((asset) => asset.category === tab).length}</span></button>
-            ))}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, marginTop: 9, padding: 4, border: '1px solid #242a33', borderRadius: 10, background: '#0a0d12' }}>
+            {(['Structure', 'Lighting', 'Effects', 'Screens', 'Furniture & Event Assets'] as const).map((tab) => {
+              const active = libraryTab === tab;
+              const label = tab === 'Effects' ? 'Pyro & SFX' : tab === 'Furniture & Event Assets' ? 'Furniture' : tab;
+              return <button key={tab} type="button" onClick={() => setLibraryTab(tab)} style={{ display: 'grid', justifyItems: 'center', gap: 4, minWidth: 0, padding: '7px 2px 6px', border: active ? '1px solid #087968' : '1px solid transparent', borderRadius: 8, background: active ? '#082a27' : 'transparent', color: active ? '#20dfc0' : '#8794a7', cursor: 'pointer', fontSize: 8, fontWeight: active ? 750 : 600, whiteSpace: 'nowrap' }}>
+                {tab === 'Structure' ? <Layers size={15} /> : tab === 'Lighting' ? <Lightbulb size={15} /> : tab === 'Effects' ? <Zap size={15} /> : tab === 'Screens' ? <Maximize2 size={15} /> : <Box size={15} />}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{label}</span>
+              </button>;
+            })}
           </div>
         </div>
-        <div style={{ padding: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, overflowY: 'auto', minHeight: 0 }}>
+        <div style={{ padding: '10px 12px 7px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ ...sectionTitle, color: '#20d6bd' }}>{libraryTab === 'Structure' ? 'STRUCTURES & AUDIO' : libraryTab === 'Lighting' ? 'LIGHTING FIXTURES' : libraryTab === 'Effects' ? 'PYRO & SFX' : libraryTab === 'Screens' ? 'LED SCREENS' : 'FURNITURE & EVENT ASSETS'}</div>
+          <span style={{ padding: '3px 7px', border: '1px solid #21413e', borderRadius: 20, background: '#102422', color: '#41d8c4', fontSize: 9, whiteSpace: 'nowrap' }}>{activeLibraryCount} active</span>
+        </div>
+        <div style={{ padding: '2px 10px 10px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', alignContent: 'start', gap: 7, overflowY: 'auto', minHeight: 0, flex: 1 }}>
           {LIBRARY.filter((item) => item.category === libraryTab && item.title.toLowerCase().includes(librarySearch.toLowerCase())).map((item) => (
-            <button key={item.title} type="button" onClick={() => item.kind === 'screen' ? addScreen(item.title) : addLibraryItem(item)} style={{ ...libraryButton, position: 'relative', textAlign: 'left', alignItems: 'flex-start', padding: '8px 23px 8px 8px' }}><span style={{ width: 31, height: 28, borderRadius: 5, display: 'grid', placeItems: 'center', background: '#202733', border: '1px solid #343c49', color: BRAND.colors.green }}><Box size={15} /></span><span style={{ lineHeight: 1.2 }}>{item.title}</span><Plus size={14} style={{ position: 'absolute', right: 7, top: 8, color: BRAND.colors.green }} /></button>
+            <button key={item.title} type="button" onClick={() => item.kind === 'screen' ? addScreen(item.title) : addLibraryItem(item)} style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'center', minWidth: 0, minHeight: 59, padding: '8px 5px 7px', border: '1px solid #29313a', borderRadius: 9, background: '#11151c', color: '#e0e6ee', cursor: 'pointer', textAlign: 'center' }}>
+              <span style={{ color: libraryTab === 'Lighting' ? '#bea1ff' : libraryTab === 'Effects' ? '#f0a653' : libraryTab === 'Screens' ? '#55c6ff' : '#d5dce6' }}>{libraryTab === 'Structure' ? <Box size={19} /> : libraryTab === 'Lighting' ? <Lightbulb size={19} /> : libraryTab === 'Effects' ? <Zap size={19} /> : libraryTab === 'Screens' ? <Maximize2 size={19} /> : <Box size={19} />}</span>
+              <span style={{ fontSize: 9, lineHeight: 1.15, fontWeight: 650 }}>{item.title}</span>
+              <Plus size={12} style={{ position: 'absolute', right: 5, top: 5, color: '#19d9bd' }} />
+            </button>
           ))}
         </div>
-        <div style={{ borderTop: '1px solid #2b2f38', padding: 12, minHeight: 0, overflowY: 'auto' }}>
-          <div style={sectionTitle}>SCENE OBJECTS · {objectList.length}</div>
-          {objectList.map((item) => {
+        <div style={{ flexShrink: 0, borderTop: '1px solid #2b2f38', background: '#0e1117' }}>
+          <button type="button" aria-expanded={sceneObjectsExpanded} onClick={() => setSceneObjectsExpanded((value) => !value)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 7, padding: '8px 12px', border: 0, borderBottom: sceneObjectsExpanded ? '1px solid #252a32' : 0, background: 'transparent', color: '#aab5c3', cursor: 'pointer', textAlign: 'left', fontSize: 10 }}>
+            <Layers size={13} /> Scene Objects <span style={{ color: '#778597' }}>{objectList.length}</span><ChevronDown size={14} style={{ marginLeft: 'auto', transform: sceneObjectsExpanded ? 'rotate(180deg)' : undefined, transition: 'transform 120ms' }} />
+          </button>
+          {sceneObjectsExpanded && <div style={{ maxHeight: 125, overflowY: 'auto', padding: '2px 8px 8px' }}>{objectList.map((item) => {
             const id = item.surfaceId ? `screen:${item.surfaceId}` : `object:${item.id}`;
             const active = selectedEntityId === id;
-            return <button key={id} type="button" onClick={() => { setSelectedEntityId(id); if (item.surfaceId) setSelectedSurfaceId(item.surfaceId); }} style={{ ...objectRow, ...(active ? selectedRow : {}) }}>
-              <span>{item.surfaceId ? <Layers size={13} /> : <Box size={13} />}</span>{item.name}
-            </button>;
-          })}
+            return <button key={id} type="button" onClick={() => { setSelectedEntityId(id); if (item.surfaceId) setSelectedSurfaceId(item.surfaceId); }} style={{ ...objectRow, ...(active ? selectedRow : {}), marginTop: 3, padding: '6px 8px', fontSize: 10 }}><span>{item.surfaceId ? <Layers size={12} /> : <Box size={12} />}</span>{item.name}</button>;
+          })}</div>}
         </div>
-        <div style={{ borderTop: '1px solid #2b2f38', padding: 12, background: '#10121a' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ fontWeight: 750, fontSize: 13 }}><Zap size={13} color="#bb81ff" style={{ verticalAlign: '-2px', marginRight: 6 }} />DMX Console</div>
-            <span style={{ ...sectionTitle, color: '#7f8ba2' }}>VISUAL SIM</span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 10 }}>
-            {(['Auto', 'Manual', 'Fixed'] as const).map((mode) => <button key={mode} type="button" onClick={() => setControlMode(mode)} style={controlMode === mode ? activeTabStyle : tabStyle}>{mode}</button>)}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5, marginTop: 9 }}>
-            {Object.keys(LOOKS).slice(0, 4).map((name) => <button type="button" key={name} onClick={() => setStageLook(name)} style={stageLook === name ? activeTabStyle : tabStyle}>{name}</button>)}
-          </div>
-          <label style={{ display: 'grid', gap: 5, marginTop: 10, color: '#9ba5bb', fontSize: 10 }}>
-            <span>Intensity <b style={{ color: '#dce4f3' }}>{lightIntensity}%</b></span>
-            <input aria-label="Stage light intensity" type="range" min="0" max="100" value={lightIntensity} onChange={(event) => setLightIntensity(Number(event.target.value))} />
-          </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 9 }}>
-            <button type="button" onClick={() => setShowLighting((value) => !value)} style={showLighting && !blackout ? activeTool : toolButton}><Sun size={13} />Lights</button>
-            <button type="button" onClick={() => setStrobe((value) => !value)} style={strobe ? activeTool : toolButton}>Strobe</button>
-            <button type="button" onClick={() => setBlackout((value) => !value)} style={blackout ? { ...toolButton, color: '#fb7185', borderColor: '#fb7185' } : toolButton}>Blackout</button>
-          </div>
+        <div style={{ flexShrink: 0, padding: '9px 11px 11px', borderTop: '1px solid #292e37', background: 'linear-gradient(180deg,#11151c,#0b0e13)' }}>
+          <button type="button" aria-expanded={dmxExpanded} onClick={() => setDmxExpanded((value) => !value)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '2px 1px 8px', border: 0, background: 'transparent', color: '#e7ecf4', cursor: 'pointer', textAlign: 'left', fontWeight: 750, fontSize: 13 }}><Zap size={15} color="#bd83ff" />DMX Console<span style={{ marginLeft: 'auto', color: '#718092', fontSize: 9, fontWeight: 600 }}>VISUAL SIM</span><ChevronDown size={14} style={{ color: '#98a4b4', transform: dmxExpanded ? 'rotate(180deg)' : undefined, transition: 'transform 120ms' }} /></button>
+          {dmxExpanded && <>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 2 }}>
+              {(['Auto', 'Manual', 'Fixed'] as const).map((mode) => <button key={mode} type="button" onClick={() => setControlMode(mode)} style={{ ...(controlMode === mode ? activeTabStyle : tabStyle), justifyContent: 'center', padding: '6px 3px', fontSize: 9 }}>{mode}</button>)}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5, marginTop: 6 }}>
+              {Object.keys(LOOKS).slice(0, 4).map((name) => <button type="button" key={name} onClick={() => setStageLook(name)} style={{ ...(stageLook === name ? activeTabStyle : tabStyle), justifyContent: 'center', padding: '5px 3px', fontSize: 9 }}>{name}</button>)}
+            </div>
+            <label style={{ display: 'grid', gap: 4, marginTop: 7, color: '#9ba5bb', fontSize: 9 }}><span>Intensity <b style={{ color: '#dce4f3' }}>{lightIntensity}%</b></span><input aria-label="Stage light intensity" type="range" min="0" max="100" value={lightIntensity} onChange={(event) => setLightIntensity(Number(event.target.value))} /></label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 7 }}>
+              <button type="button" onClick={() => setShowLighting((value) => !value)} style={{ ...(showLighting && !blackout ? activeTool : toolButton), padding: '6px 3px', fontSize: 9 }}><Sun size={12} />Lights</button>
+              <button type="button" onClick={() => setStrobe((value) => !value)} style={{ ...(strobe ? activeTool : toolButton), padding: '6px 3px', fontSize: 9 }}>Strobe</button>
+              <button type="button" onClick={() => setBlackout((value) => !value)} style={{ ...(blackout ? { ...toolButton, color: '#fb7185', borderColor: '#fb7185' } : toolButton), padding: '6px 3px', fontSize: 9 }}>Blackout</button>
+            </div>
+          </>}
         </div>
       </aside>
 
@@ -1302,7 +1319,6 @@ const toolButton: React.CSSProperties = { display: 'inline-flex', alignItems: 'c
 const activeTool: React.CSSProperties = { ...toolButton, background: '#27351f', color: '#c0fc73', borderColor: '#72964b' };
 const tabStyle: React.CSSProperties = { ...toolButton, padding: '8px 4px' };
 const activeTabStyle: React.CSSProperties = { ...activeTool, padding: '8px 4px' };
-const libraryButton: React.CSSProperties = { ...toolButton, flexDirection: 'column', minHeight: 64, gap: 5, padding: '8px 4px' };
 const objectRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 7, width: '100%', textAlign: 'left', padding: '8px 9px', marginTop: 5, border: '1px solid #303644', borderRadius: 6, background: '#1c202b', color: '#d5d9e3', cursor: 'pointer', fontSize: 11 };
 const selectedRow: React.CSSProperties = { color: '#c0fc73', background: '#27351f', borderColor: '#72964b' };
 const controlStyle: React.CSSProperties = { padding: '7px 8px', border: '1px solid #303644', borderRadius: 7, background: '#1c202b', color: '#edf0f6', minWidth: 0, fontSize: 11 };
