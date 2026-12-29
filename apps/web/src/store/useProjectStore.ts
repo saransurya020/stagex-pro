@@ -44,7 +44,7 @@ export interface PixelMapSettings {
   secondaryHueHex: string;
 }
 
-export type StageObjectKind = 'template' | 'screen' | 'platform' | 'truss' | 'line-array' | 'beam-bank' | 'wash' | 'haze' | 'stairs' | 'arch' | 'audience' | 'moving-head' | 'led-par' | 'blinder' | 'strobe' | 'laser' | 'fog' | 'pyro' | 'arc' | 'chair' | 'sofa' | 'table' | 'plant' | 'flower' | 'camera' | 'case' | 'barrier' | 'tent' | 'microphone' | 'instrument' | 'rack' | 'decor' | 'set-panel' | 'set-wing' | 'set-roof';
+export type StageObjectKind = 'template' | 'screen' | 'platform' | 'deck-tile' | 'stage-member' | 'truss' | 'line-array' | 'beam-bank' | 'wash' | 'haze' | 'stairs' | 'arch' | 'audience' | 'moving-head' | 'led-par' | 'blinder' | 'strobe' | 'laser' | 'fog' | 'pyro' | 'arc' | 'chair' | 'sofa' | 'table' | 'plant' | 'flower' | 'camera' | 'case' | 'barrier' | 'tent' | 'microphone' | 'instrument' | 'rack' | 'foh-booth' | 'decor' | 'set-panel' | 'set-wing' | 'set-roof';
 
 export interface StageObject {
   id: string;
@@ -74,6 +74,66 @@ export interface StageObject {
   targetX?: number;
   targetY?: number;
   targetZ?: number;
+}
+
+export type StageStructureStyle = 'roof-box' | 'box-no-roof' | 'layher-wall';
+export type StageExtension = 'none' | 'front-apron' | 'catwalk' | 'round-b-stage';
+export type StageAudienceType = 'Standing Crowd (Festival)' | 'Seated Crowd (Theatre)';
+export type StageFohMode = 'auto' | 'booth' | 'hidden';
+
+export interface StageBuildConfig {
+  scaffoldModuleM: number;
+  structureStyle: StageStructureStyle;
+  centerBays: number;
+  centerLevels: number;
+  centerDepthBays: number;
+  paEnabled: boolean;
+  paBays: number;
+  paLevels: number;
+  roofClass: 'class-b' | 'class-a' | 'festival';
+  deckShape: 'rect' | 'apron' | 'round';
+  deckModuleWidthM: number;
+  deckModuleDepthM: number;
+  deckColumns: number;
+  deckRows: number;
+  deckHeightM: number;
+  extension: StageExtension;
+  audienceEnabled: boolean;
+  audienceType: StageAudienceType;
+  fohMode: StageFohMode;
+  barriersEnabled: boolean;
+}
+
+export const DEFAULT_STAGE_BUILD_CONFIG: StageBuildConfig = {
+  scaffoldModuleM: 2.07,
+  structureStyle: 'roof-box',
+  centerBays: 8,
+  centerLevels: 5,
+  centerDepthBays: 5,
+  paEnabled: true,
+  paBays: 2,
+  paLevels: 4,
+  roofClass: 'class-a',
+  deckShape: 'rect',
+  deckModuleWidthM: 2,
+  deckModuleDepthM: 1,
+  deckColumns: 9,
+  deckRows: 11,
+  deckHeightM: 2.07,
+  extension: 'none',
+  audienceEnabled: false,
+  audienceType: 'Standing Crowd (Festival)',
+  fohMode: 'hidden',
+  barriersEnabled: false,
+};
+
+function loadStageBuildConfig(): StageBuildConfig {
+  try {
+    const raw = localStorage.getItem('riggrid_stage_build_config');
+    return raw ? { ...DEFAULT_STAGE_BUILD_CONFIG, ...JSON.parse(raw) as Partial<StageBuildConfig> } : { ...DEFAULT_STAGE_BUILD_CONFIG };
+  } catch {
+    return { ...DEFAULT_STAGE_BUILD_CONFIG };
+  }
 }
 
 function createDefaultStageObjects(): StageObject[] {
@@ -173,6 +233,7 @@ interface ProjectStoreState {
   pastProjects: ProjectConfig[];
   futureProjects: ProjectConfig[];
   stageObjects: StageObject[];
+  stageBuildConfig: StageBuildConfig;
   stagePastObjects: StageObject[][];
   stageFutureObjects: StageObject[][];
   stageLook: string;
@@ -219,6 +280,7 @@ interface ProjectStoreState {
   undo: () => void;
   redo: () => void;
   setStageObjects: (objects: StageObject[]) => void;
+  setStageBuildConfig: (config: StageBuildConfig) => void;
   updateStageObject: (id: string, patch: Partial<StageObject>) => void;
   addStageObject: (object: StageObject) => void;
   removeStageObject: (id: string) => void;
@@ -328,6 +390,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   pastProjects: [],
   futureProjects: [],
   stageObjects: loadStageObjects(),
+  stageBuildConfig: loadStageBuildConfig(),
   stagePastObjects: [],
   stageFutureObjects: [],
   stageLook: loadStageLook(),
@@ -459,6 +522,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         project: state.project,
         stageObjects: state.stageObjects,
         stageLook: state.stageLook,
+        stageBuildConfig: state.stageBuildConfig,
       }));
       const updatedAt = new Date().toISOString();
       const catalog = readProjectCatalog().filter((item) => item.id !== state.project.id);
@@ -476,15 +540,15 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     if (!name?.trim()) return;
     const fresh = createInitialProject();
     const project = { ...fresh, id: `project-${Date.now()}`, name: name.trim(), surfaces: [] };
-    set({ project, summary: validateProject(project), stageObjects: createSetDesignObjects(), stagePastObjects: [], stageFutureObjects: [], stageLook: 'Concert', selectedSurfaceId: null, lastSavedAt: null });
+    set({ project, summary: validateProject(project), stageObjects: createSetDesignObjects(), stageBuildConfig: { ...DEFAULT_STAGE_BUILD_CONFIG }, stagePastObjects: [], stageFutureObjects: [], stageLook: 'Concert', selectedSurfaceId: null, lastSavedAt: null });
     get().saveProjectLocal();
   },
   loadProjectById: (id) => {
     try {
       const raw = localStorage.getItem(`riggrid_project_${id}`); if (!raw) return;
-      const payload = JSON.parse(raw) as { project: ProjectConfig; stageObjects?: StageObject[]; stageLook?: string };
+      const payload = JSON.parse(raw) as { project: ProjectConfig; stageObjects?: StageObject[]; stageLook?: string; stageBuildConfig?: StageBuildConfig };
       if (!payload.project || !Array.isArray(payload.project.surfaces)) return;
-      set({ ...recompute(payload.project), stageObjects: addSetDesignObjects(payload.stageObjects ?? []), stagePastObjects: [], stageFutureObjects: [], stageLook: payload.stageLook ?? 'Concert', selectedSurfaceId: payload.project.surfaces[0]?.id ?? null, lastSavedAt: 'Loaded' });
+      set({ ...recompute(payload.project), stageObjects: addSetDesignObjects(payload.stageObjects ?? []), stageBuildConfig: payload.stageBuildConfig ? { ...DEFAULT_STAGE_BUILD_CONFIG, ...payload.stageBuildConfig } : { ...DEFAULT_STAGE_BUILD_CONFIG }, stagePastObjects: [], stageFutureObjects: [], stageLook: payload.stageLook ?? 'Concert', selectedSurfaceId: payload.project.surfaces[0]?.id ?? null, lastSavedAt: 'Loaded' });
     } catch { /* Keep the current project intact when a saved entry is malformed. */ }
   },
   renameProject: () => {
@@ -494,7 +558,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   duplicateProject: () => {
     const state = get();
     const project = { ...state.project, id: `project-${Date.now()}`, name: `${state.project.name} Copy` };
-    set({ project, summary: validateProject(project), stageObjects: state.stageObjects.map((item) => ({ ...item, id: `${item.id}-copy-${Date.now()}`, surfaceId: undefined })), stagePastObjects: [], stageFutureObjects: [], lastSavedAt: null });
+    set({ project, summary: validateProject(project), stageObjects: state.stageObjects.map((item) => ({ ...item, id: `${item.id}-copy-${Date.now()}`, surfaceId: undefined })), stageBuildConfig: { ...state.stageBuildConfig }, stagePastObjects: [], stageFutureObjects: [], lastSavedAt: null });
     get().saveProjectLocal();
   },
   deleteProject: (id) => {
@@ -507,7 +571,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     try {
       const raw = localStorage.getItem('riggrid_saved_project');
       if (!raw) return;
-      const payload = JSON.parse(raw) as ProjectConfig | { schemaVersion: number; project: ProjectConfig; stageObjects?: StageObject[]; stageLook?: string };
+      const payload = JSON.parse(raw) as ProjectConfig | { schemaVersion: number; project: ProjectConfig; stageObjects?: StageObject[]; stageLook?: string; stageBuildConfig?: StageBuildConfig };
       const saved = 'project' in payload ? payload.project : payload;
       if (!saved || !Array.isArray(saved.surfaces) || !saved.name) return;
       const result = recompute(saved);
@@ -523,6 +587,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         selectedSurfaceId: saved.surfaces[0]?.id ?? null,
         stageObjects: addSetDesignObjects(projectEnvelope?.stageObjects ?? get().stageObjects),
         stageLook: projectEnvelope?.stageLook ?? get().stageLook,
+        stageBuildConfig: projectEnvelope?.stageBuildConfig ? { ...DEFAULT_STAGE_BUILD_CONFIG, ...projectEnvelope.stageBuildConfig } : { ...DEFAULT_STAGE_BUILD_CONFIG },
         stagePastObjects: [],
         stageFutureObjects: [],
         lastSavedAt: 'Loaded',
@@ -537,6 +602,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     if (JSON.stringify(current.stageObjects) === JSON.stringify(stageObjects)) return;
     try { localStorage.setItem('riggrid_stage_objects', JSON.stringify(stageObjects)); } catch { /* Storage is optional. */ }
     set({ stageObjects, stagePastObjects: [...current.stagePastObjects, current.stageObjects].slice(-100), stageFutureObjects: [] });
+  },
+  setStageBuildConfig: (stageBuildConfig) => {
+    try { localStorage.setItem('riggrid_stage_build_config', JSON.stringify(stageBuildConfig)); } catch { /* Project save remains available when browser storage is unavailable. */ }
+    set({ stageBuildConfig });
   },
   updateStageObject: (id, patch) => {
     const stageObjects = get().stageObjects.map((item) => item.id === id ? { ...item, ...patch } : item);

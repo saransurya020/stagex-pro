@@ -21,6 +21,7 @@ import {
   Rotate3D,
   RotateCcw,
   Save,
+  Settings2,
   Sun,
   Trash2,
   Undo2,
@@ -30,7 +31,8 @@ import {
 import { getCabinetProfile } from '@riggrid/core';
 import { BRAND } from '../brand';
 import { BrandLogo } from './BrandLogo';
-import { PixelMapSettings, StageObject, StageObjectKind, useProjectStore } from '../store/useProjectStore';
+import { DEFAULT_STAGE_BUILD_CONFIG, PixelMapSettings, StageBuildConfig, StageObject, StageObjectKind, useProjectStore } from '../store/useProjectStore';
+import { StageSetupModal } from './StageSetupModal';
 
 const LOOKS: Record<string, { key: string; fill: string; edge: string }> = {
   Concert: { key: 'Concert', fill: '#774bff', edge: '#26d5ff' },
@@ -122,6 +124,84 @@ function createScreenObject(surface: ReturnType<typeof useProjectStore.getState>
     width: surface.columns * cab.widthMm / 1000, height: surface.rows * cab.heightMm / 1000, depth: .1,
     count: surface.columns * surface.rows, visible: existing?.visible ?? true, mediaUrl: existing?.mediaUrl, mediaType: existing?.mediaType,
   };
+}
+
+function buildConfiguredStageObjects(objects: StageObject[], config: StageBuildConfig): StageObject[] {
+  const module = Math.max(.5, config.scaffoldModuleM);
+  const width = config.centerBays * module;
+  const height = config.centerLevels * module;
+  const depth = config.centerDepthBays * module;
+  const deckWidth = config.deckColumns * config.deckModuleWidthM;
+  const deckDepth = config.deckRows * config.deckModuleDepthM;
+  const deckY = config.deckHeightM;
+  const retained = objects.filter((item) => !item.id.startsWith('setup-') &&
+    !item.id.startsWith('set-back-') && !['set-wing-left', 'set-wing-right', 'set-roof-main'].includes(item.id) &&
+    !['stage-platform', 'stage-towers', 'stage-line-left', 'stage-line-right', 'stage-stairs'].includes(item.id));
+  const make = (id: string, name: string, kind: StageObjectKind, x: number, y: number, z: number, w: number, h: number, d: number, count = 1): StageObject => ({
+    id: `setup-${id}`, name, kind, x, y, z, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1,
+    width: Math.max(.08, w), height: Math.max(.08, h), depth: Math.max(.08, d), count, visible: true,
+  });
+  const generated: StageObject[] = [];
+  const addFrame = (prefix: string, frameWidth: number, frameHeight: number, frameDepth: number, xCenter: number, zCenter: number, bays: number, levels: number) => {
+    const legW = Math.max(.16, module * .12);
+    for (const xSign of [-1, 1]) for (const zSign of [-1, 1]) {
+      const x = xCenter + xSign * frameWidth / 2;
+      const z = zCenter + zSign * frameDepth / 2;
+      generated.push(make(`${prefix}-upright-${xSign}-${zSign}`, `${prefix} vertical standard`, 'stage-member', x, frameHeight / 2, z, legW, frameHeight, legW));
+      for (let level = 1; level < Math.max(1, levels); level += 1) generated.push(make(`${prefix}-ledger-${xSign}-${zSign}-${level}`, `${prefix} ledger ${level}`, 'stage-member', x, level * module, z, legW * 1.8, .07, legW * 1.8));
+    }
+    for (const zSign of [-1, 1]) generated.push(make(`${prefix}-beam-${zSign}`, `${prefix} top beam`, 'stage-member', xCenter, frameHeight, zCenter + zSign * frameDepth / 2, frameWidth, .24, .24));
+    for (const xSign of [-1, 1]) generated.push(make(`${prefix}-depth-beam-${xSign}`, `${prefix} depth beam`, 'stage-member', xCenter + xSign * frameWidth / 2, frameHeight, zCenter, .24, .24, frameDepth));
+    const baysSafe = Math.max(1, Math.min(16, bays));
+    for (const zSign of [-1, 1]) for (let bay = 0; bay < baysSafe; bay += 1) {
+      const x0 = xCenter - frameWidth / 2 + frameWidth * bay / baysSafe;
+      const x1 = xCenter - frameWidth / 2 + frameWidth * (bay + 1) / baysSafe;
+      const z = zCenter + zSign * frameDepth / 2;
+      for (let level = 0; level < Math.max(1, levels); level += 1) {
+        const centerY = (level + .5) * frameHeight / Math.max(1, levels);
+        const diagonalLength = Math.hypot(x1 - x0, frameHeight / Math.max(1, levels));
+        for (const direction of [-1, 1]) {
+          const brace = make(`${prefix}-brace-${zSign}-${bay}-${level}-${direction}`, `${prefix} diagonal brace ${bay + 1}.${level + 1}`, 'stage-member', (x0 + x1) / 2, centerY, z, diagonalLength, .055, .055, 1);
+          brace.rz = direction * 45;
+          generated.push(brace);
+        }
+      }
+    }
+  };
+  addFrame('center', width, height, depth, 0, -depth / 2, config.centerBays, config.centerLevels);
+  if (config.structureStyle === 'roof-box') generated.push(make('roof', `Roof · ${config.roofClass.toUpperCase()}`, 'set-roof', 0, height + .28, -depth / 2, width + .4, .45, depth + .3));
+  const panelCount = Math.max(1, config.centerBays * 2);
+  for (let i = 0; i < panelCount; i += 1) generated.push(make(`backdrop-${i + 1}`, `Stage backdrop panel ${i + 1}`, 'set-panel', -width / 2 + width * (i + .5) / panelCount, height / 2, -depth + .08, width / panelCount - .045, height * .96, .16));
+  if (config.structureStyle === 'layher-wall') {
+    for (const side of [-1, 1]) generated.push(make(`wall-${side}`, side < 0 ? 'Left Layher wall' : 'Right Layher wall', 'set-wing', side * (width / 2 + .18), height / 2, -depth / 2, .3, height, depth));
+  }
+  const tileW = config.deckModuleWidthM; const tileD = config.deckModuleDepthM;
+  for (let row = 0; row < config.deckRows; row += 1) for (let col = 0; col < config.deckColumns; col += 1) {
+    const localX = (col + .5 - config.deckColumns / 2) * tileW;
+    const localZ = (row + .5 - config.deckRows / 2) * tileD;
+    if (config.deckShape === 'round' && Math.pow(localX / (deckWidth / 2), 2) + Math.pow(localZ / (deckDepth / 2), 2) > 1) continue;
+    generated.push(make(`deck-${row + 1}-${col + 1}`, `Deck tile ${row + 1}.${col + 1}`, 'deck-tile', localX, deckY - .06, localZ, tileW - .035, .12, tileD - .035));
+  }
+  if (config.deckShape === 'apron') generated.push(make('deck-apron', 'Stage deck apron', 'deck-tile', 0, deckY - .06, deckDepth / 2 + .75, deckWidth * 1.08, .12, 1.5));
+  if (config.extension === 'front-apron') generated.push(make('extension-apron', 'Front stage apron', 'deck-tile', 0, deckY - .06, deckDepth / 2 + 1.5, deckWidth * .72, .12, 3));
+  if (config.extension === 'catwalk') generated.push(make('extension-catwalk', 'Stage catwalk', 'deck-tile', 0, deckY - .06, deckDepth / 2 + 3.5, Math.max(2, tileW * 2), .12, 7));
+  if (config.extension === 'round-b-stage') generated.push(make('extension-b-stage', 'Round B-stage', 'deck-tile', 0, deckY - .06, deckDepth / 2 + 4, 5, .12, 5, 1));
+  if (config.paEnabled) for (const side of [-1, 1]) {
+    const wingWidth = config.paBays * module; const wingHeight = config.paLevels * module;
+    addFrame(`pa-${side}`, wingWidth, wingHeight, Math.max(module, depth * .72), side * (width / 2 + wingWidth / 2), -depth / 2, config.paBays, config.paLevels);
+    generated.push(make(`pa-speaker-${side}`, side < 0 ? 'Left PA line array' : 'Right PA line array', 'line-array', side * (width / 2 + wingWidth / 2), wingHeight * .56, .25, .95, Math.min(wingHeight * .76, 6.5), .9, 10));
+  }
+  if (config.deckHeightM > .4) generated.push(make('stairs', 'Front access stairs', 'stairs', 0, deckY / 2, deckDepth / 2 + .9, Math.min(3.2, deckWidth * .3), deckY, 1.8, Math.max(3, Math.ceil(deckY / .2))));
+  if (config.audienceEnabled) for (let block = 0; block < 6; block += 1) generated.push(make(`venue-audience-${block + 1}`, `${config.audienceType} · block ${block + 1}`, 'audience', (block % 3 - 1) * 7, 0, deckDepth / 2 + 7 + Math.floor(block / 3) * 4, 4, 1.7, 2.5, 24));
+  if (config.fohMode !== 'hidden') generated.push(make('venue-foh', config.fohMode === 'auto' ? 'FOH · Auto position' : 'FOH control booth', 'foh-booth', 0, 0, deckDepth / 2 + 13, 5, 1.25, 2.5));
+  if (config.barriersEnabled) for (let section = 0; section < 8; section += 1) generated.push(make(`venue-barrier-${section + 1}`, `Safety barrier ${section + 1}`, 'barrier', (section - 3.5) * 2.2, 0, deckDepth / 2 + 2, 2.1, 1.1, .12));
+  const spreadLights = retained.map((item) => {
+    if (!isLightingObject(item) || item.kind !== 'template') return item;
+    const index = item.modelChildIndex ?? 0;
+    const x = -width * .42 + width * .84 * index / 11;
+    return { ...item, x, y: height + .08, z: -depth / 2, targetX: x * .55, targetY: .2, targetZ: deckDepth / 2 };
+  });
+  return [...spreadLights, ...generated];
 }
 
 function getScreenPanelPath(surface: ReturnType<typeof useProjectStore.getState>['project']['surfaces'][number], panelWidth: number) {
@@ -329,7 +409,21 @@ function createPrimitive(item: StageObject, accent: string) {
     group.add(mesh);
   };
   const w = item.width, h = item.height, d = item.depth;
-  if (item.kind === 'platform') {
+  if (item.kind === 'stage-member') {
+    addBox(0, 0, 0, w, h, d, metal);
+    if (h > w * 2) {
+      for (const x of [-w * .34, w * .34]) addBox(x, 0, 0, Math.max(.025, w * .12), h, d * .8, dark);
+      for (let level = -2; level <= 2; level += 1) addBox(0, level * h * .18, d * .46, w * .8, .035, .035, metal);
+    }
+  } else if (item.kind === 'deck-tile') {
+    const deck = new THREE.MeshStandardMaterial({ color: item.color ?? '#77808b', roughness: .52, metalness: .22 });
+    addBox(0, 0, 0, w, Math.max(.08, h), d, deck);
+    addBox(0, h * .48, 0, w * .92, .025, d * .92, metal);
+  } else if (item.kind === 'foh-booth') {
+    addBox(0, h * .46, 0, w, h * .82, d, dark);
+    addBox(0, h * .86, d * .12, w * .94, .08, d * .78, metal);
+    for (let x = -1; x <= 1; x += 1) addBox(x * w * .28, h * .65, d * .52, w * .2, h * .2, .06, glow);
+  } else if (item.kind === 'platform') {
     addBox(0, 0, 0, w, Math.max(.12, h), d, dark);
     addBox(0, h / 2, 0, w * .98, .06, d * .98, metal);
   } else if (item.kind === 'truss' || item.kind === 'arch') {
@@ -341,9 +435,10 @@ function createPrimitive(item: StageObject, accent: string) {
     }
     for (const z of [-d / 2, d / 2]) {
       addTube(new THREE.Vector3(-w / 2, top, z), new THREE.Vector3(w / 2, top, z));
-      for (let n = 0; n < 4; n += 1) {
-        const x0 = -w / 2 + w * n / 4;
-        const x1 = -w / 2 + w * (n + 1) / 4;
+      const bays = Math.max(1, Math.min(16, Math.round(item.count || 1)));
+      for (let n = 0; n < bays; n += 1) {
+        const x0 = -w / 2 + w * n / bays;
+        const x1 = -w / 2 + w * (n + 1) / bays;
         addTube(new THREE.Vector3(x0, top, z), new THREE.Vector3(x1, top - .26, z));
         addTube(new THREE.Vector3(x1, top - .26, z), new THREE.Vector3(x1, top, z));
       }
@@ -489,6 +584,7 @@ function createPrimitive(item: StageObject, accent: string) {
   group.rotation.set(THREE.MathUtils.degToRad(item.rx), THREE.MathUtils.degToRad(item.ry), THREE.MathUtils.degToRad(item.rz));
   group.scale.set(item.sx, item.sy, item.sz);
   group.userData.entityId = `object:${item.id}`;
+  group.userData.exportScope = item.id.startsWith('setup-venue-') ? 'venue' : 'stage';
   return group;
 }
 
@@ -498,6 +594,7 @@ export const StageBuilder: React.FC = () => {
     stagePastObjects, stageFutureObjects,
     setSelectedSurfaceId, setStageObjects, addStageObject, updateStageObject,
     removeStageObject, setStageLook, saveProjectLocal,
+    stageBuildConfig, setStageBuildConfig,
   } = useProjectStore();
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(() => project.surfaces[0] ? `screen:${project.surfaces[0].id}` : null);
   const [toolMode, setToolMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
@@ -520,15 +617,19 @@ export const StageBuilder: React.FC = () => {
   const [cameraResetToken, setCameraResetToken] = useState(0);
   const [focusToken, setFocusToken] = useState(0);
   const [stageReady, setStageReady] = useState(false);
+  const [setupDraft, setSetupDraft] = useState<StageBuildConfig | null>(null);
+  const [beamEffect, setBeamEffect] = useState(1);
+  const [showSpeed, setShowSpeed] = useState(1.8);
   const viewportSectionRef = useRef<HTMLElement | null>(null);
   const [message, setMessage] = useState('');
   const selectedScreen = project.surfaces.find((surface) => `screen:${surface.id}` === selectedEntityId);
   const selectedObject = stageObjects.find((item) => `object:${item.id}` === selectedEntityId);
   const look = LOOKS[stageLook] ?? LOOKS.Concert;
+  const configuredObjects = useMemo(() => setupDraft ? buildConfiguredStageObjects(stageObjects, setupDraft) : stageObjects, [stageObjects, setupDraft]);
   const viewportStageObjects = useMemo(() => [
-    ...stageObjects.filter((item) => !item.surfaceId),
+    ...configuredObjects.filter((item) => !item.surfaceId),
     ...project.surfaces.map((surface) => createScreenObject(surface, stageObjects.find((item) => item.surfaceId === surface.id))),
-  ], [project.surfaces, stageObjects]);
+  ], [project.surfaces, stageObjects, configuredObjects]);
 
   useEffect(() => {
     // Remove the legacy starter LED walls from projects created before the
@@ -556,7 +657,11 @@ export const StageBuilder: React.FC = () => {
       state.setStageObjects([...existing, ...defaults.filter((item) => !ids.has(item.id))]);
       localStorage.setItem('riggrid_individual_lights_seeded', '1');
     }
-  }, []);
+    const current = useProjectStore.getState();
+    if (!current.stageObjects.some((item) => item.id.startsWith('setup-center-'))) {
+      current.setStageObjects(buildConfiguredStageObjects(current.stageObjects, current.stageBuildConfig ?? DEFAULT_STAGE_BUILD_CONFIG));
+    }
+  }, [project.id]);
 
   useEffect(() => {
     const missing = project.surfaces.filter((surface) => !stageObjects.some((item) => item.surfaceId === surface.id));
@@ -751,6 +856,17 @@ export const StageBuilder: React.FC = () => {
     setShowGuides(true);
   };
 
+  const applyStageSetup = () => {
+    if (!setupDraft) return;
+    const next = buildConfiguredStageObjects(stageObjects, setupDraft);
+    setStageObjects(next);
+    setStageBuildConfig(setupDraft);
+    setSetupDraft(null);
+    setSelectedEntityId(null);
+    saveProjectLocal();
+    setCameraResetToken((value) => value + 1);
+  };
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(255px, 285px) minmax(0, 1fr) minmax(220px, 270px)', background: '#090b11', color: '#edf0f6' }}>
       <aside style={{ ...panelStyle, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -804,7 +920,12 @@ export const StageBuilder: React.FC = () => {
               {Object.keys(LOOKS).slice(0, 4).map((name) => <button type="button" key={name} onClick={() => setStageLook(name)} style={{ ...(stageLook === name ? activeTabStyle : tabStyle), justifyContent: 'center', padding: '5px 3px', fontSize: 9 }}>{name}</button>)}
             </div>
             <label style={{ display: 'grid', gap: 4, marginTop: 7, color: '#9ba5bb', fontSize: 9 }}><span>Intensity <b style={{ color: '#dce4f3' }}>{lightIntensity}%</b></span><input aria-label="Stage light intensity" type="range" min="0" max="100" value={lightIntensity} onChange={(event) => setLightIntensity(Number(event.target.value))} /></label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 7 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 7 }}>
+              {['Wave', 'Sym Fan', 'Scissors', 'Domino', 'Smooth', 'Climax'].map((name, index) => <button key={name} type="button" title={`Beam movement ${index + 1}: ${name}`} onClick={() => setBeamEffect(index + 1)} style={{ ...(beamEffect === index + 1 ? activeTool : toolButton), padding: '5px 2px', fontSize: 8 }}>{index + 1} · {name}</button>)}
+            </div>
+            <label style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 7, marginTop: 7, color: '#9ba5bb', fontSize: 9 }}><span>Speed</span><input aria-label="Show speed" type="range" min="0.4" max="4" step="0.1" value={showSpeed} onChange={(event) => setShowSpeed(Number(event.target.value))} /><b style={{ color: '#dce4f3' }}>{showSpeed.toFixed(1)}×</b></label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5, marginTop: 7 }}>
+              <button type="button" onClick={() => setShow((value) => !value)} style={{ ...(show ? activeTool : toolButton), padding: '6px 3px', fontSize: 9 }}><Lightbulb size={12} />{show ? 'Pause show' : 'Start show'}</button>
               <button type="button" onClick={() => setShowLighting((value) => !value)} style={{ ...(showLighting && !blackout ? activeTool : toolButton), padding: '6px 3px', fontSize: 9 }}><Sun size={12} />Lights</button>
               <button type="button" onClick={() => setStrobe((value) => !value)} style={{ ...(strobe ? activeTool : toolButton), padding: '6px 3px', fontSize: 9 }}>Strobe</button>
               <button type="button" onClick={() => setBlackout((value) => !value)} style={{ ...(blackout ? { ...toolButton, color: '#fb7185', borderColor: '#fb7185' } : toolButton), padding: '6px 3px', fontSize: 9 }}>Blackout</button>
@@ -826,6 +947,7 @@ export const StageBuilder: React.FC = () => {
           <button type="button" onClick={() => setToolMode('rotate')} style={toolMode === 'rotate' ? activeTool : toolButton}><Rotate3D size={14} /> Rotate</button>
           <button type="button" disabled={!!selectedScreen} title={selectedScreen ? 'Resize LED panels in the 2D Pixel Map inspector' : 'Scale selected stage object (R)'} onClick={() => setToolMode('scale')} style={toolMode === 'scale' ? activeTool : toolButton}><Maximize2 size={13} /> Scale</button>
           <span style={{ flex: 1 }} />
+          <button type="button" onClick={() => setSetupDraft({ ...stageBuildConfig })} style={toolButton} title="Configure stage dimensions and structure"><Settings2 size={14} /> 3D Setup</button>
           <button type="button" onClick={() => setShowGuides((value) => !value)} style={showGuides ? activeTool : toolButton}>Guides</button>
           <button type="button" aria-label="Undo stage edit" title="Undo (Ctrl+Z)" disabled={!stagePastObjects.length && !useProjectStore.getState().pastProjects.length} onClick={() => useProjectStore.getState().undo()} style={{ ...toolButton, opacity: !stagePastObjects.length && !useProjectStore.getState().pastProjects.length ? .4 : 1 }}><Undo2 size={14} /></button>
           <button type="button" aria-label="Redo stage edit" title="Redo (Ctrl+Y)" disabled={!stageFutureObjects.length && !useProjectStore.getState().futureProjects.length} onClick={() => useProjectStore.getState().redo()} style={{ ...toolButton, opacity: !stageFutureObjects.length && !useProjectStore.getState().futureProjects.length ? .4 : 1 }}><Redo2 size={14} /></button>
@@ -851,6 +973,8 @@ export const StageBuilder: React.FC = () => {
           blackout={blackout}
           strobe={strobe}
           lightIntensity={lightIntensity}
+          beamEffect={beamEffect}
+          showSpeed={showSpeed}
           controlMode={controlMode}
           snap={snap}
           darkEnvironment={darkEnvironment}
@@ -896,15 +1020,6 @@ export const StageBuilder: React.FC = () => {
           <button type="button" aria-label="Fullscreen stage" title="Fullscreen" onClick={() => { const element = viewportSectionRef.current; if (document.fullscreenElement) void document.exitFullscreen(); else void element?.requestFullscreen(); }} style={toolButton}><Maximize2 size={15} /></button>
         </div>
         {message && <div role="status" style={{ position: 'absolute', zIndex: 6, left: '50%', bottom: 12, transform: 'translateX(-50%)', maxWidth: 'calc(100% - 24px)', padding: '8px 12px', border: '1px solid #7f3445', borderRadius: 7, background: 'rgba(30,13,20,.94)', color: '#ffd5dc', fontSize: 11, boxShadow: '0 8px 24px rgba(0,0,0,.32)' }}>{message}</div>}
-        <div aria-label="Show controls" style={{ position: 'absolute', zIndex: 3, left: '50%', bottom: 42, transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 7, padding: '8px 10px', maxWidth: 'calc(100% - 90px)', overflowX: 'auto', border: '1px solid #303744', borderRadius: 28, background: 'rgba(12,14,20,.92)', boxShadow: '0 10px 28px rgba(0,0,0,.4)', backdropFilter: 'blur(10px)' }}>
-          <button type="button" onClick={() => setShow((value) => !value)} style={show ? activeTool : toolButton}><Lightbulb size={14} />{show ? 'Pause show' : 'Start show'}</button>
-          {show && <button type="button" onClick={() => setShow(false)} style={toolButton}>Stop</button>}
-          <select aria-label="DMX control mode" value={controlMode} onChange={(event) => setControlMode(event.target.value as 'Auto' | 'Manual' | 'Fixed')} style={controlStyle}>
-            {(['Auto', 'Manual', 'Fixed'] as const).map((mode) => <option key={mode}>{mode}</option>)}
-          </select>
-          <span style={{ color: '#a9b1c4', fontSize: 10, letterSpacing: 1 }}>LOOKS</span>
-          {Object.keys(LOOKS).map((name) => <button type="button" key={name} onClick={() => setStageLook(name)} style={stageLook === name ? activeTool : toolButton}>{name}</button>)}
-        </div>
       </section>
 
       <aside style={{ ...panelStyle, borderRight: 0, borderLeft: '1px solid #2b2f38' }}>
@@ -946,6 +1061,13 @@ export const StageBuilder: React.FC = () => {
           <div style={{ marginTop: 13, color: '#a9b1c4', fontSize: 11 }}>Stage objects, screen placement, and lighting look are saved with the project.</div>
         </div>
       </aside>
+
+      {setupDraft && <StageSetupModal
+        config={setupDraft}
+        onChange={(patch) => setSetupDraft((current) => current ? { ...current, ...patch } : current)}
+        onCancel={() => setSetupDraft(null)}
+        onApply={applyStageSetup}
+      />}
     </div>
   );
 };
@@ -966,6 +1088,8 @@ interface StageViewportProps {
   blackout: boolean;
   strobe: boolean;
   lightIntensity: number;
+  beamEffect: number;
+  showSpeed: number;
   controlMode: 'Auto' | 'Manual' | 'Fixed';
   snap: boolean;
   darkEnvironment: boolean;
@@ -976,7 +1100,7 @@ interface StageViewportProps {
   onTransformEnd: (id: string, object: THREE.Object3D) => void;
 }
 
-const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, pixelMapSettings, screenContent, selectedEntityId, selectedSurfaceId, look, cameraView, toolMode, showGuides, show, showLighting, blackout, strobe, lightIntensity, controlMode, snap, darkEnvironment, cameraResetToken, focusToken, onReady, onSelect, onTransformEnd }) => {
+const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, pixelMapSettings, screenContent, selectedEntityId, selectedSurfaceId, look, cameraView, toolMode, showGuides, show, showLighting, blackout, strobe, lightIntensity, beamEffect, showSpeed, controlMode, snap, darkEnvironment, cameraResetToken, focusToken, onReady, onSelect, onTransformEnd }) => {
   const [modelRevision, setModelRevision] = useState(0);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -992,10 +1116,10 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
   const beamsRef = useRef<THREE.Group | null>(null);
   const onTransformRef = useRef(onTransformEnd);
   const onSelectRef = useRef(onSelect);
-  const lightingStateRef = useRef({ show, showLighting, blackout, strobe, lightIntensity, controlMode });
+  const lightingStateRef = useRef({ show, showLighting, blackout, strobe, lightIntensity, controlMode, beamEffect, showSpeed, stageObjects });
   onTransformRef.current = onTransformEnd;
   onSelectRef.current = onSelect;
-  lightingStateRef.current = { show, showLighting, blackout, strobe, lightIntensity, controlMode };
+  lightingStateRef.current = { show, showLighting, blackout, strobe, lightIntensity, controlMode, beamEffect, showSpeed, stageObjects };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -1121,7 +1245,25 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
       const time = clock.getElapsedTime();
       if (beamsRef.current) {
         const controls = lightingStateRef.current;
-        if (controls.show && controls.controlMode === 'Auto') beamsRef.current.rotation.y = Math.sin(time * 1.1) * .14;
+        if (controls.show && controls.controlMode === 'Auto') {
+          beamsRef.current.rotation.y = 0;
+          beamsRef.current.traverse((object) => {
+            if (!(object instanceof THREE.SpotLight) || !object.userData.fixtureId || !object.target) return;
+            const item = controls.stageObjects.find((fixture) => fixture.id === object.userData.fixtureId);
+            if (!item) return;
+            const index = Math.max(0, item.modelChildIndex ?? controls.stageObjects.filter(isLightingObject).indexOf(item));
+            const phase = time * controls.showSpeed + index * .55;
+            const amplitude = Math.max(1, Math.abs(item.x) * .7 + 2);
+            let x = 0; let z = 2.5;
+            if (controls.beamEffect === 1) { x = Math.sin(phase) * amplitude; z = 1.5 + Math.cos(phase * .7) * 2; }
+            else if (controls.beamEffect === 2) { x = Math.sin(phase) * amplitude * (index % 2 ? 1 : -1); z = 2.5; }
+            else if (controls.beamEffect === 3) { x = Math.sin(phase * .8) * amplitude * (index % 2 ? 1 : -1); z = 3; }
+            else if (controls.beamEffect === 4) { x = Math.sin(time * controls.showSpeed + index * .8) * amplitude; z = 1.7; }
+            else if (controls.beamEffect === 5) { x = Math.sin(phase * .45) * amplitude * .7; z = 2.5 + Math.cos(phase * .35); }
+            else { x = Math.sin(phase * 1.4) * amplitude * (index % 2 ? 1 : -1); z = 1 + Math.abs(Math.cos(phase)) * 4; }
+            object.target.position.set(item.x + x, item.targetY ?? .2, item.z + z);
+          });
+        }
         const pulseOff = controls.strobe && Math.floor(time * 12) % 2 === 0;
         beamsRef.current.traverse((object) => {
           if (object instanceof THREE.SpotLight) object.intensity = controls.blackout || !controls.showLighting || pulseOff ? 0 : controls.lightIntensity / 100 * (controls.show ? 450 : 180);
@@ -1235,6 +1377,7 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
         const light = new THREE.SpotLight(color, blackout || !showLighting ? 0 : lightIntensity / 100 * (show ? 450 : 180), 32, .27, .78, 1.1);
         light.position.copy(position).add(new THREE.Vector3(0, -.12, 0));
         light.target.position.set(item.targetX ?? 0, item.targetY ?? .2, item.targetZ ?? 2.5);
+        light.userData.fixtureId = item.id;
         light.lookAt(light.target.position);
         beamsRef.current.add(light, light.target);
       }
