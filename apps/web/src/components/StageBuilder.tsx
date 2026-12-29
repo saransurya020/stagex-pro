@@ -465,7 +465,7 @@ export const StageBuilder: React.FC = () => {
   const [focusToken, setFocusToken] = useState(0);
   const [stageReady, setStageReady] = useState(false);
   const viewportSectionRef = useRef<HTMLElement | null>(null);
-  const [message, setMessage] = useState(`Loading ${BRAND.name} stage template…`);
+  const [message, setMessage] = useState('');
   const selectedScreen = project.surfaces.find((surface) => `screen:${surface.id}` === selectedEntityId);
   const selectedObject = stageObjects.find((item) => `object:${item.id}` === selectedEntityId);
   const look = LOOKS[stageLook] ?? LOOKS.Concert;
@@ -585,7 +585,47 @@ export const StageBuilder: React.FC = () => {
     try {
       const scene = (window as Window & { __riggridStageScene?: THREE.Scene }).__riggridStageScene;
       if (!scene) throw new Error('Stage scene is still loading.');
-      const data = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: true });
+      scene.updateMatrixWorld(true);
+      const exportScene = new THREE.Scene();
+      exportScene.name = `${project.name} Stage`;
+      // GLB has no scene background or fog. Include a dark unlit backdrop so
+      // Blender and other viewers open with the same dark stage environment.
+      const backdrop = new THREE.Mesh(
+        new THREE.SphereGeometry(90, 32, 20),
+        new THREE.MeshBasicMaterial({ color: darkEnvironment ? '#080914' : '#aeb8c8', side: THREE.BackSide }),
+      );
+      backdrop.name = 'Stage environment backdrop';
+      exportScene.add(backdrop);
+      for (const child of scene.children) {
+        if (child.userData.stageEditorHelper) continue;
+        exportScene.add(child.clone(true));
+      }
+      // Live video is not a portable glTF texture. Snapshot its current frame
+      // into a normal image texture so the downloaded GLB remains self-contained.
+      exportScene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const exportedMaterials = sourceMaterials.map((source) => {
+          const material = source.clone();
+          const mappedMaterial = material as THREE.Material & { map?: THREE.Texture | null };
+          const map = mappedMaterial.map;
+          const video = map?.image;
+          if (map && typeof HTMLVideoElement !== 'undefined' && video instanceof HTMLVideoElement && video.videoWidth && video.videoHeight) {
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.colorSpace = map.colorSpace;
+            texture.flipY = map.flipY;
+            mappedMaterial.map = texture;
+          }
+          return material;
+        });
+        mesh.material = Array.isArray(mesh.material) ? exportedMaterials : exportedMaterials[0];
+      });
+      const data = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true });
       const blob = new Blob([data as ArrayBuffer], { type: 'model/gltf-binary' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-stage.glb`; link.click();
@@ -737,7 +777,7 @@ export const StageBuilder: React.FC = () => {
           darkEnvironment={darkEnvironment}
           cameraResetToken={cameraResetToken}
           focusToken={focusToken}
-          onReady={() => { setMessage('STAGEX PRO stage ready · live project screens synced'); setStageReady(true); }}
+          onReady={() => { setStageReady(true); }}
           onSelect={setSelectedEntityId}
           onTransformEnd={(id, transform) => {
             const item = stageObjects.find((object) => `object:${object.id}` === id || `screen:${object.surfaceId}` === id);
@@ -777,7 +817,7 @@ export const StageBuilder: React.FC = () => {
           <button type="button" aria-label="Focus selected object" title="Focus selected object (F)" onClick={() => setFocusToken((value) => value + 1)} style={toolButton}><Focus size={15} /></button>
           <button type="button" aria-label="Fullscreen stage" title="Fullscreen" onClick={() => { const element = viewportSectionRef.current; if (document.fullscreenElement) void document.exitFullscreen(); else void element?.requestFullscreen(); }} style={toolButton}><Maximize2 size={15} /></button>
         </div>
-        <div style={{ minHeight: 32, padding: '7px 12px', background: '#10121a', color: '#a9b1c4', font: '11px monospace', borderTop: '1px solid #2b2f38' }}>{message} · Drag to orbit · Scroll to zoom</div>
+        {message && <div role="status" style={{ position: 'absolute', zIndex: 6, left: '50%', bottom: 12, transform: 'translateX(-50%)', maxWidth: 'calc(100% - 24px)', padding: '8px 12px', border: '1px solid #7f3445', borderRadius: 7, background: 'rgba(30,13,20,.94)', color: '#ffd5dc', fontSize: 11, boxShadow: '0 8px 24px rgba(0,0,0,.32)' }}>{message}</div>}
         <div aria-label="Show controls" style={{ position: 'absolute', zIndex: 3, left: '50%', bottom: 42, transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 7, padding: '8px 10px', maxWidth: 'calc(100% - 90px)', overflowX: 'auto', border: '1px solid #303744', borderRadius: 28, background: 'rgba(12,14,20,.92)', boxShadow: '0 10px 28px rgba(0,0,0,.4)', backdropFilter: 'blur(10px)' }}>
           <button type="button" onClick={() => setShow((value) => !value)} style={show ? activeTool : toolButton}><Lightbulb size={14} />{show ? 'Pause show' : 'Start show'}</button>
           {show && <button type="button" onClick={() => setShow(false)} style={toolButton}>Stop</button>}
@@ -902,12 +942,15 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
     const rim = new THREE.PointLight('#774bff', 22, 34); rim.position.set(9, 8, -5); scene.add(rim);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: '#11131b', roughness: .86, metalness: .1 }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = -.12; floor.receiveShadow = true; scene.add(floor); floorRef.current = floor;
-    const grid = new THREE.GridHelper(80, 80, '#26344d', '#19202d'); grid.position.y = -.09; scene.add(grid); helperRef.current = grid;
+    const grid = new THREE.GridHelper(80, 80, '#26344d', '#19202d'); grid.userData.stageEditorHelper = true; grid.position.y = -.09; scene.add(grid); helperRef.current = grid;
     const beams = new THREE.Group(); scene.add(beams); beamsRef.current = beams;
     const orbit = new OrbitControls(camera, renderer.domElement);
     orbit.target.set(0, 3.6, 0); orbit.enableDamping = true; orbit.dampingFactor = .08; orbit.minDistance = 4; orbit.maxDistance = 80; orbit.maxPolarAngle = Math.PI * .49; orbit.update();
     const transform = new TransformControls(camera, renderer.domElement);
-    transform.setSize(.72); scene.add(transform.getHelper());
+    transform.setSize(.72);
+    const transformHelper = transform.getHelper();
+    transformHelper.userData.stageEditorHelper = true;
+    scene.add(transformHelper);
     transform.addEventListener('dragging-changed', (event) => {
       orbit.enabled = !event.value;
       if (!event.value && transform.object?.userData.entityId) onTransformRef.current(String(transform.object.userData.entityId), transform.object);
@@ -1114,6 +1157,7 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
         const light = new THREE.SpotLight(color, blackout || !showLighting ? 0 : lightIntensity / 100 * (show ? 450 : 180), 32, .27, .78, 1.1);
         light.position.copy(position).add(new THREE.Vector3(0, -.12, 0));
         light.target.position.set(item.targetX ?? 0, item.targetY ?? .2, item.targetZ ?? 2.5);
+        light.lookAt(light.target.position);
         beamsRef.current.add(light, light.target);
       }
     }

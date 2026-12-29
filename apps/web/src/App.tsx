@@ -55,7 +55,7 @@ export const App: React.FC = () => {
           </>
         )}
       </div>
-      {(activeView !== '2d-blueprint' || ledgerExpanded) && <ValidationLedger />}
+      {activeView !== '3d-twin' && (activeView !== '2d-blueprint' || ledgerExpanded) && <ValidationLedger />}
       <EditLedDisplayModal />
       <MyPanelsModal />
       <ExportModal />
