@@ -935,7 +935,7 @@ const StageViewport: React.FC<StageViewportProps> = ({ surfaces, stageObjects, p
     renderer.domElement.addEventListener('click', pick);
 
     const loader = new GLTFLoader();
-    loader.load('/assets/prism-stage-solar-echo.glb', (gltf) => {
+    loader.load(`${import.meta.env.BASE_URL}assets/prism-stage-solar-echo.glb`, (gltf) => {
       const model = gltf.scene;
       model.traverse((object) => {
         const normalizedName = object.name.toLowerCase().replace(/[^a-z0-9]/g, '');

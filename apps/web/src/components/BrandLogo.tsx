@@ -14,7 +14,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ variant = 'primary', heigh
   const defaultHeight = variant === 'primary' ? 40 : 34;
   return (
     <a
-      href="/"
+      href={import.meta.env.BASE_URL}
       onClick={onClick}
       aria-label="STAGEX PRO home"
       className={className}

@@ -1,3 +1,5 @@
+const baseUrl = import.meta.env.BASE_URL;
+
 export const BRAND = {
   name: 'STAGEX PRO',
   tagline: 'Design. Visualize. Control.',
@@ -10,9 +12,9 @@ export const BRAND = {
     grey: '#89939F',
   },
   logo: {
-    primary: '/brand/stagex-pro-logo.svg',
-    icon: '/brand/stagex-pro-icon.svg',
-    monochrome: '/brand/stagex-pro-monochrome.svg',
-    appIcon: '/brand/stagex-pro-app-icon.svg',
+    primary: `${baseUrl}brand/stagex-pro-logo.svg`,
+    icon: `${baseUrl}brand/stagex-pro-icon.svg`,
+    monochrome: `${baseUrl}brand/stagex-pro-monochrome.svg`,
+    appIcon: `${baseUrl}brand/stagex-pro-app-icon.svg`,
   },
 } as const;
